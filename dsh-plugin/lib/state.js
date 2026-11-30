@@ -571,6 +571,10 @@ export class State {
       // 读取游标：0 = 还没基线；只有成功读到才推进，失败不动。
       poll_since: Number(input.poll_since) || 0,
       verified_at: Number(input.verified_at) || 0,
+      // 最近一次「成功读完一个窗口」的时刻（spec 0068）：判断缺口时用它，
+      // 不用 poll_since——后者是消息时间，安静群会一直显得「落后」。
+      // 老数据没有这个字段，用 last_sync 播种，升级后不额外记一轮假缺口。
+      read_at: Number(input.read_at) || Number(input.last_sync) || 0,
       // 「见过」环：流与对账会重读重叠区间，按 msg_id 去重。
       seen: Array.isArray(input.seen)
         ? input.seen.map(String).filter(Boolean).slice(0, SEEN_LIMIT) : [],

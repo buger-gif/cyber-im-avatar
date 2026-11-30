@@ -34,8 +34,10 @@ const hasPath = (line) => /(^|[\s（])\/[^\s）]+/.test(line) || line.includes("
 const BUDGET = {
   "open-command": { lines: 18, chars: 820 },
   "open-manual": { lines: 18, chars: 780 },
+  "open-probe-failed": { lines: 17, chars: 760 },
   "wake-first": { lines: 16, chars: 680 },
   "wake-steady": { lines: 2, chars: 200 },
+  "wake-gap": { lines: 15, chars: 600 },
   warm: { lines: 15, chars: 820 },
   desk: { lines: 27, chars: 1300 },
 };
@@ -109,13 +111,35 @@ test("缺口与「没转来」二选一，不重复占行", () => {
   const gap = buildWakePrompt("feishu", "示例群", "oc_g", groupRows(), {
     ...base, firstTurn: true, silentCount: 3, gap: true,
   });
-  assert.match(gap, /窗口外还有消息没读到/);
+  assert.match(gap, /有一段窗口没读全/);
   assert.doesNotMatch(gap, /另有 3 条/, "有缺口就不再重复说没转来");
   const silent = buildWakePrompt("feishu", "示例群", "oc_g", groupRows(), {
     ...base, firstTurn: true, silentCount: 3,
   });
   assert.match(silent, /另有 3 条/);
-  assert.doesNotMatch(silent, /窗口外/);
+  assert.doesNotMatch(silent, /窗口外|没读全/);
+});
+
+test("开场补拉失败：说没拉到，不说没有新消息（spec 0068）", () => {
+  const opts = { bookPath: "/tmp/book.md", kind: "group", sendMode: "draft" };
+  const failed = buildOpenPrompt("feishu", "示例群", "oc_g", [], {
+    ...opts, probeError: "身份不可用，已暂停该平台拉取",
+  });
+  assert.match(failed, /开场补拉没成功（身份不可用，已暂停该平台拉取）/);
+  assert.match(failed, /不代表没有新消息/);
+  assert.doesNotMatch(failed, /最近 30 分钟没有新消息/);
+  assert.doesNotMatch(failed, /本批 0 条点你名/);
+
+  const empty = buildOpenPrompt("feishu", "示例群", "oc_g", [], opts);
+  assert.match(empty, /最近 30 分钟没有新消息/);
+  assert.match(empty, /本批 0 条点你名/);
+
+  // 有消息时补拉失败的标记不改变载荷：消息本身就是事实。
+  const withRows = buildOpenPrompt("feishu", "示例群", "oc_g", groupRows(), {
+    ...opts, probeError: "身份不可用，已暂停该平台拉取",
+  });
+  assert.doesNotMatch(withRows, /开场补拉没成功/);
+  assert.match(withRows, /看下这个/);
 });
 
 test("关注程度：群从全部消息切回只认 @ 也要说一句", () => {

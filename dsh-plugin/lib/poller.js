@@ -41,6 +41,11 @@ const STREAM_MAX_IDS = 100;
 const VERIFY_MAX_PER_CYCLE = 30;
 /** 区间读最多回看 10 分钟（与对账节奏一致）；更早的记缺口，不回放。 */
 const INTERVAL_MAX_SEC = 10 * 60;
+/**
+ * 缺口判定余量（spec 0068）：慢车道自己一轮就要 20–30 秒，卡到秒级会把「刚读过」
+ * 也算成缺口；2 分钟只吸收抖动，不吸收停机。
+ */
+const GAP_SLACK_SEC = 2 * 60;
 /** 单轮投递上限；多的留在待投集合里下一轮 drain。 */
 const DELIVER_BATCH = 30;
 /**
@@ -929,7 +934,10 @@ export class Poller {
       if (interval) {
         const floor = Math.max(chat.poll_since, now - INTERVAL_MAX_SEC);
         readFrom = floor;
-        if (floor > chat.poll_since) {
+        // 只有「上次成功读」已经落后窗口下界一段，才是真的没读到（spec 0068）。
+        // 安静群的 poll_since 停在上一条消息上，单看它会把每一轮都算成缺口。
+        const lastRead = Number(chat.read_at) || 0;
+        if (floor > chat.poll_since && (!lastRead || floor - lastRead > GAP_SLACK_SEC)) {
           // 停机太久：只回看 10 分钟，更早的记缺口，不回放。
           chat.gap = { at: now, from: chat.poll_since, to: floor, source: "backlog" };
         }
@@ -1052,6 +1060,8 @@ export class Poller {
       is_self: this.isSelf(platform, m.sender_id),
     }));
     chat.last_sync = now;
+    // 只有走到这里才算「读完了一个窗口」：fetch 失败的分支不会调用本函数（spec 0068）。
+    chat.read_at = now;
     chat.last_error = "";
     const result = this.process(chat, items, { baseline, platform, advance });
     // 对账补回来的消息：流没见过的，记一笔健康度（spec 0065）。

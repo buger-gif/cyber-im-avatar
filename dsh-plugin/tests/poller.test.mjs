@@ -1940,3 +1940,38 @@ test("fetchThread fills quotes for the panel thread", async () => {
   assert.equal(r.items[0].quote.content, "原文");
   assert.equal(adapter.quoteCalls.length, 1);
 });
+
+// spec 0068：缺口只在「上次成功读」也落后时才算；安静群不该每轮都记一条。
+function quietChat(state, { readAgo }) {
+  const now = Math.floor(Date.now() / 1000);
+  const chat = state.ensureChat("feishu", "oc_quiet", { name: "安静群", kind: "group" });
+  chat.watching = true;
+  chat.timer = 1;
+  chat.last_epoch = now - 3600;   // 上一条消息一小时前
+  chat.poll_since = now - 3600;
+  chat.read_at = now - readAgo;   // 上一次成功读的时刻
+  return chat;
+}
+
+test("安静群：上一轮读得很近，不记假缺口（spec 0068）", async () => {
+  const { state, poller, adapter } = setup();
+  adapter.supportsSince = true;
+  adapter.fetchSince = async () => ({ ok: true, messages: [], complete: true });
+  const chat = quietChat(state, { readAgo: 620 }); // 10 分钟一轮的正常节奏
+  const r = await poller.pollChat("feishu", "oc_quiet", { force: true });
+  assert.equal(r.fetched, true);
+  assert.equal(chat.gap, null);
+});
+
+test("停机一小时：窗口被截断，如实记一条缺口（spec 0068）", async () => {
+  const { state, poller, adapter } = setup();
+  adapter.supportsSince = true;
+  adapter.fetchSince = async () => ({ ok: true, messages: [], complete: true });
+  const chat = quietChat(state, { readAgo: 3600 });
+  const from = chat.poll_since;
+  await poller.pollChat("feishu", "oc_quiet", { force: true });
+  assert.ok(chat.gap, "停机后回看 10 分钟，更早的区间要留记录");
+  assert.equal(chat.gap.from, from);
+  assert.ok(chat.gap.to > chat.gap.from);
+  assert.equal(chat.gap.source, "backlog");
+});

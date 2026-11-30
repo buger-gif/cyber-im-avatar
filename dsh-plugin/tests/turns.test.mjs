@@ -2228,3 +2228,16 @@ test("a delivered wake stamps delivered_at so the poller will not re-deliver", a
   assert.equal(r.ok, true);
   assert.ok(chat.recent.find((m) => m.msg_id === "base").delivered_at > 0);
 });
+
+test("缺口只按本会话提一次，底不取值守台时间（spec 0068）", () => {
+  const { chat, turns, state } = setup();
+  state.data.desk = { ...(state.data.desk || {}), last_turn: { at: 99999 } };
+  chat.gap = { at: 5000, from: 4000, to: 5000, source: "backlog" };
+  chat.last_turn = { at: 0, ok: true, reason: "" };
+  chat.session_bound_at = 0;
+  assert.equal(turns.showGap(chat), true, "值守台时间再新也不能把本会话的缺口吞掉");
+  chat.last_turn = { at: 6000, ok: true, reason: "" };
+  assert.equal(turns.showGap(chat), false, "上一轮已经晚于缺口，不该复读");
+  chat.last_turn = { at: 4500, ok: true, reason: "" };
+  assert.equal(turns.showGap(chat), true, "缺口晚于本会话上一轮，提示一次");
+});

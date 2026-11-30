@@ -57,8 +57,9 @@
 | command | object | 最近一次「本人 @ 自己 + 启动关键词」的处理结果；见「command 对象」 |
 | poll_since | number | 时间窗读游标（epoch 秒，0=还没基线）：区间读从它开始，最多回看 10 分钟；成功才推进，失败不动；不完整时推到 now 并记 `gap`（spec 0065） |
 | verified_at | number | 最近一次慢车道对账（区间完整读）成功的时刻；0=还没对过账 |
+| read_at | number | 最近一次**成功读完一个窗口**的时刻（epoch 秒，0=还没读过）：轮询 / 账号流 / 对账 / 降级共享，fetch 报错的分支不写；缺口判定用它而不是 `poll_since`；老数据用 `last_sync` 播种（spec 0068） |
 | seen | array | 最近 50 个见过的 `msg_id`（最新在前），即「触发过的消息」记录：流与对账重读、重载后播种都靠它去重；老 state 用 `recent` 的 ID 播种 |
-| gap | object/null | 最近一次没读全的区间：`at`（发现时刻）/ `from` / `to`（epoch 秒）/ `source`（当前只有 `backlog`：停机太久只回看 2 小时）；平台不返回条数，所以不记数量 |
+| gap | object/null | 最近一次没读全的区间：`at`（发现时刻）/ `from` / `to`（epoch 秒）/ `source`（当前只有 `backlog`：上次成功读已早于窗口下界 2 分钟以上，只回看 10 分钟）；平台不返回条数，所以不记数量；提示只发一次，按本会话 `last_turn` 判（spec 0068） |
 
 ## command 对象
 

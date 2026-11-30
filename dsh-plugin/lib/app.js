@@ -435,13 +435,23 @@ export class App {
       : !!(typeof this.turns.isActive === "function" && this.turns.isActive(platform, chatId));
     if (busy) return { ok: true, skipped: "running" };
     this.applySendDefault(chat);
+    // 开场前先补拉一次拿正文。拉不到就重试一次；仍失败要把「没拉到」写进载荷，
+    // 不能让开场轮把「没查到」当成「没有新消息」（spec 0068）。
+    const probe = async () => {
+      try {
+        return await this.poller.pollChat(platform, chatId, {
+          name: chat.name, kind: chat.kind, force: true, wake: false,
+        });
+      } catch (e) {
+        return { fetched: false, error: String(e?.message || e?.name || e).slice(0, 120) };
+      }
+    };
+    let first = await probe();
+    if (first && !first.fetched) first = await probe();
+    const probeError = first && !first.fetched
+      ? String(first.error || first.skipped || "拉取未成功").slice(0, 120) : "";
     try {
-      await this.poller.pollChat(platform, chatId, {
-        name: chat.name, kind: chat.kind, force: true, wake: false,
-      });
-    } catch { /* 拉不到就用本地最近消息开场 */ }
-    try {
-      const r = await this.turns.open(chat, { reason: "join" });
+      const r = await this.turns.open(chat, { reason: "join", probeError });
       return { ok: !!r.ok, reason: r.reason || "", skipped: r.skipped || "" };
     } catch (e) {
       return { ok: false, reason: String(e?.message || e?.name || e).slice(0, 160) };

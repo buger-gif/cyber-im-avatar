@@ -696,3 +696,24 @@ test("expireOutOfWindow records stale pending rows without delivering them", () 
   assert.equal(old.content, "");
   assert.deepEqual(state.pendingUndelivered(chat).map((m) => m.msg_id), ["fresh"]);
 });
+
+test("老状态没有 read_at 时用 last_sync 播种，升级后不额外记一轮假缺口（spec 0068）", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "im-state-read-"));
+  fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({
+    version: 2,
+    chats: {
+      "feishu:oc_old": {
+        platform: "feishu", chat_id: "oc_old", name: "老会话", kind: "group",
+        watching: true, timer: 1, last_sync: 1700000000,
+      },
+      "feishu:oc_fresh": {
+        platform: "feishu", chat_id: "oc_fresh", name: "从没读过", kind: "group",
+        watching: true, timer: 1,
+      },
+    },
+  }, null, 2));
+  const state = new State(dir);
+  state.load();
+  assert.equal(state.getChat("feishu", "oc_old").read_at, 1700000000);
+  assert.equal(state.getChat("feishu", "oc_fresh").read_at, 0);
+});

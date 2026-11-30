@@ -58,6 +58,15 @@ export const CASES = {
       selfId: SELF_ID, selfName: SELF_NAME,
     }],
   },
+  // 开场前的补拉没成功：载荷必须说「没拉到」，不能说「没有新消息」（spec 0068）。
+  "open-probe-failed": {
+    kind: "open",
+    args: ["feishu", "示例项目群", "oc_demo", [], {
+      bookPath: BOOK, people: PEOPLE, sendMode: "draft", kind: "group",
+      selfId: SELF_ID, selfName: SELF_NAME,
+      probeError: "身份不可用，已暂停该平台拉取",
+    }],
+  },
   "wake-first": {
     kind: "wake",
     args: ["feishu", "示例项目群", "oc_demo", [row()], {
@@ -70,6 +79,14 @@ export const CASES = {
     args: ["feishu", "示例项目群", "oc_demo", [row()], {
       bookPath: BOOK, firstTurn: false, sendMode: "auto", kind: "group",
       selfId: SELF_ID, selfName: SELF_NAME, announced: ANNOUNCED,
+    }],
+  },
+  // 真缺口（停机/落后）：只提示一次，措辞不说「刷屏」（spec 0068）。
+  "wake-gap": {
+    kind: "wake",
+    args: ["feishu", "示例项目群", "oc_demo", [row()], {
+      bookPath: BOOK, firstTurn: true, sendMode: "auto", kind: "group",
+      selfId: SELF_ID, selfName: SELF_NAME, gap: true, silentCount: 3,
     }],
   },
   warm: {

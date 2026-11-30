@@ -447,8 +447,9 @@ export function buildWakePrompt(platform, chatName, chatId, messages, {
   if (kind === "group") {
     if (wakeMode === "all") facts.push(mentionFactLine(messages, kind));
     // 缺口与「没转来」是同一件事的两种说法，二选一，净 +0 行（spec 0065）。
+    // 措辞不再说「刷屏」：真实成因是停机或慢车道落后（spec 0068）。
     if (gap) {
-      facts.push("本群刚刷屏，窗口外还有消息没读到；@ 已单独扫，其余按 skill 在线拉。");
+      facts.push("有一段窗口没读全（可能漏消息）；@ 已单独扫，其余按 skill 在线拉。");
     } else if (silentCount > 0) {
       facts.push(`另有 ${silentCount} 条没点你名的群消息没转来；需要时按 skill 在线拉。`);
     }
@@ -490,7 +491,7 @@ export function buildWakePrompt(platform, chatName, chatId, messages, {
 export function buildOpenPrompt(platform, chatName, chatId, messages, {
   bookPath = "", people = [], wakeMode = "mention", resetMin = 0, kind = "group",
   single = false, sendMode = "draft", legacyPath = "", legacyHistory = "", dutyContext = null,
-  selfId = "", selfName = "", rightsCustom = false,
+  selfId = "", selfName = "", rightsCustom = false, probeError = "",
 } = {}) {
   const label = PLAT_LABEL[platform] || platform;
   const safeName = sanitizeUntrusted(chatName || chatId);
@@ -526,10 +527,14 @@ export function buildOpenPrompt(platform, chatName, chatId, messages, {
     parts.push(...lines);
     const hint = quoteHint(messages);
     if (hint) parts.push(hint);
+  } else if (probeError) {
+    // 开场前那次补拉没成功：只陈述「没拉到」，不冒充「没有新消息」（spec 0068）。
+    parts.push(`开场补拉没成功（${sanitizeUntrusted(probeError)}），不代表没有新消息；需要时按 skill 在线拉。`);
   } else {
     parts.push("最近 30 分钟没有新消息。");
   }
-  const fact = mentionFactLine(messages, kind);
+  // 什么都没读到时，说「本批 0 条点你名」同样是未经验证的断言。
+  const fact = (probeError && !lines.length) ? "" : mentionFactLine(messages, kind);
   if (fact) parts.push(fact);
   if (dutyContext && dutyContext.action) {
     parts.push(`值守分诊：${sanitizeUntrusted(dutyContext.action)}（插件自动发现后转入，不是被新消息叫醒）。`);

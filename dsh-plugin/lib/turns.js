@@ -527,7 +527,7 @@ export class Turns {
   }
 
   /** 人工开启值守：立刻建会话/起一轮，不等新消息。在飞（未取消）则不打断，直接算成功。 */
-  async open(chat, { reason = "join", dutyContext = null } = {}) {
+  async open(chat, { reason = "join", dutyContext = null, probeError = "" } = {}) {
     if (!this.hostReady()) return { ok: false, reason: "host_unavailable" };
     const key = chatKey(chat.platform, chat.chat_id);
     if (this.busy(chat.platform, chat.chat_id)) return { ok: true, skipped: "running" };
@@ -538,7 +538,9 @@ export class Turns {
     }
     if (this.busy(chat.platform, chat.chat_id)) return { ok: true, skipped: "running" };
     // 被取消的旧轮仍在收尾时，_wake 会先 cancel 再 await done，然后开新轮。
-    return this._wake(chat, { interrupted: false, open: true, reason, dutyContext });
+    return this._wake(chat, {
+      interrupted: false, open: true, reason, dutyContext, probeError: String(probeError || ""),
+    });
   }
 
   /** 开场轮取最近 30 分钟内、有正文的消息当上下文（不区分是否待回）。 */
@@ -550,17 +552,19 @@ export class Turns {
       .slice(-limit);
   }
 
-  /** 缺口只在「上次唤醒之后新发生」时提一次，不每轮复读（spec 0065）。 */
+  /**
+   * 缺口只在「本会话上次唤醒之后新发生」时提一次，不每轮复读（spec 0065）。
+   * 底必须按会话算：拿值守台的时间当底，一处缺口会在之后每次唤醒里重复（spec 0068）。
+   */
   showGap(chat) {
     const g = chat?.gap;
     if (!g || !(Number(g.at) > 0)) return false;
-    const desk = this.state.data.desk || {};
-    const floor = Math.max(Number(desk.last_turn?.at) || 0, Number(desk.session_bound_at) || 0);
+    const floor = Math.max(Number(chat?.last_turn?.at) || 0, Number(chat?.session_bound_at) || 0);
     return Number(g.at) > floor;
   }
 
   async _wake(chat, { interrupted = false, batch = null, open = false, hadActive = false,
-    dutyContext = null } = {}) {
+    dutyContext = null, probeError = "" } = {}) {
     const key = chatKey(chat.platform, chat.chat_id);
     const current = this.state.getChat(chat.platform, chat.chat_id) || chat;
     // 真实消息优先：正在启动的保温轮让位。
@@ -683,7 +687,7 @@ export class Turns {
         ? buildOpenPrompt(current.platform, current.name, current.chat_id, messages, {
             bookPath: memory.path, single: memory.single, legacyPath, legacyHistory, people,
             wakeMode, resetMin, kind: current.kind,
-            sendMode, dutyContext,
+            sendMode, dutyContext, probeError,
             selfId, selfName, rightsCustom,
           })
         : buildWakePrompt(current.platform, current.name, current.chat_id, messages, {
