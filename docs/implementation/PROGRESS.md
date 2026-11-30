@@ -5,13 +5,13 @@
 
 ## 更新时间
 
-2026-11-30（0067 已归档：P0 / 钉钉 1.0.70 parity / 企微可用子集已写，自动测试 488 绿；真机复核挂账）
+2026-11-30（0.29.0 已发布：0067 进版；自动测试 488 绿；企微 / 钉钉真机未验，风险见 references）
 
 ## 最近批次
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
-| 2026-11-27 | 0.28.0 发布：0065 / 0066 进版；Trusted Publishing 成功（run 45968255845）；npm latest 0.28.0（tarball 200）；tag `v0.28.0`；市场索引指向 0.28.0。CHANGELOG 说明 0.27.1 不含账号流、无需下架 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、[run 45968255845](https://github.com/buger-gif/cyber-im-avatar/actions/runs/45968255845) |
+| 2026-11-30 | 0.29.0 发布：0067 进版；Trusted Publishing 成功（run 46345819137，3m31s）；npm latest 0.29.0（tarball 200）；tag `v0.29.0`；市场索引指向 0.29.0；企微 / 钉钉只做命令形状核对与合成测试，真机未验 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、[run 46345819137](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46345819137) |
 | 2026-11-27 | 触发时间窗与去重（0066，已归档）：重载后 31 个会话补读旧账、13 个会话各起一轮并新建 10 个 DSH 会话；改为只处理最近 10 分钟、窗口外记 `skip=out-of-window` 不建会话；`seen` 持久记录 + 老 state 用 `recent` 播种；流 / 区间读最多回看 10 分钟，全局每分钟 5 个会话兜底；补 5 组测试 | `dsh-plugin/lib/{poller,state}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`dsh-plugin/tests/{stream,state}.test.mjs`、契约 02、`docs/specs/archive/0066-触发时间窗与去重.md`、`CHANGELOG.md` |
 | 2026-11-27 | 刷屏不漏命中（0065，已归档）：快车道从 30 次逐会话尾部采样改成 1 条账号级消息流（`+messages-search` 按值守会话收窄 + 时间窗 + `has_more`），命中进 `delivered_at` 待投集合、载荷写进会话才落标记；慢车道改为每 10 分钟区间对账补漏（`runtime.stream.missed`）；流截断追加 `@我` 兜底，流失败当轮降级；请求 34→5 次/分钟，触发仍 60 秒；新增 13 条流测试 | `dsh-plugin/lib/{im,poller,state,prompt,turns}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`dsh-plugin/tests/stream.test.mjs`、契约 02、`docs/architecture/02-data.md §拉取节奏`、`docs/specs/archive/0065-刷屏不漏命中.md`、`CHANGELOG.md` |
 | 2026-11-26 | 0.27.1 发布：0064 面板认 DSH 会话进版；Trusted Publishing 成功（run 45780260539，3m23s，版本自检通过）；npm latest 0.27.1；tag `v0.27.1`；市场索引指向 0.27.1 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、[run 45780260539](https://github.com/buger-gif/cyber-im-avatar/actions/runs/45780260539) |
@@ -41,8 +41,8 @@
 - **0067 已归档（已验收）**：P0（双 ID / 目标路由 / cursor / 媒体 / 群模式 / 版本门槛）、
   钉钉 1.0.70 parity（列表 / 区间 / @我 / 搜索 / 成员 / 引用 / 媒体 / 回执 / 账号流 /
   启动扫描）、企微可用子集（最近群 / 全部消息 / 媒体）已写；自动测试 488 绿，真机字段与授权差异挂账；active 空，下一个号 0068。
-- **0.28.0 已发布**：npm latest 0.28.0、tag `v0.28.0`，Trusted Publishing run
-  [45968255845](https://github.com/buger-gif/cyber-im-avatar/actions/runs/45968255845) 成功；市场索引已指向 0.28.0。
+- **0.29.0 已发布**：npm latest 0.29.0、tag `v0.29.0`，Trusted Publishing run
+  [46345819137](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46345819137) 成功；市场索引指向 0.29.0。企微 / 钉钉真机未验，风险与 probe 步骤见 `references/wecom.md` / `references/dingtalk.md`。
 - **中断卡死兜底已落地**：0063 在隔离的 DSH 0.2.2-rc.5 宿主 + 模拟网关实测——关闭开关时复现
   400，开启后同一会话续聊成功，聊天转录看不到占位文案。桌面 app 未重启（避免中断当前会话）。
 - **各市场描述已同步**：npm 描述与 README、自托管索引（`--source npm`）、awesome-dsh-plugin
