@@ -5,7 +5,7 @@
 
 ## 更新时间
 
-2026-11-30（0067 适配补齐实施中：P0 / 钉钉 1.0.70 parity / 企微可用子集已写，自动测试 486 绿；真机复核挂账）
+2026-11-30（0067 已归档：P0 / 钉钉 1.0.70 parity / 企微可用子集已写，自动测试 488 绿；真机复核挂账）
 
 ## 最近批次
 
@@ -29,7 +29,7 @@
 | 2026-11-24 | 分身值守筛选（0058，已归档，真机已验）：「值守中」列表加名称搜索 + 状态 chips（处理中 / 上轮失败 / 待回）+ 平台下拉 + facet 计数与「命中 N / 总 M」+ 空态复位；沿 0054 的 `filterBar`，卡片建一次只按条件挂载；纯前端、不改接口 | `dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`docs/specs/archive/0058-分身值守筛选.md` |
 | 2026-11-24 | 人员承诺边界（0056，已归档，真机已验）：只拦本人到场 / 拍板（参会、约时间、出差、签字、付款、授权、接受风险）；查证 / 复测 / 修复 / 文档 / 解释 / 催办由分身直接做，不再进 P1 | `SKILL.md`、`dsh-plugin/lib/turns.js`、`dsh-plugin/lib/duty.js`、`docs/specs/archive/0056-人员承诺边界.md` |
 | 2026-11-24 | 值守自动退役（0057，已归档，真机已验）：连续 7 天无命中自动 `retired`；`duty.last_hit_at` + `duty.retire_after_days`；待回 / 在飞 / trial 不动；群新 @ 重新分诊 | `dsh-plugin/lib/{state,duty,poller}.js`、`dsh-plugin/web/panel.js`、契约 01/02/03、`docs/specs/archive/0057-值守自动退役.md` |
-| 2026-11-30 | 企微 / 钉钉适配补齐（0067，实施中）：钉钉双 ID + 三种目标路由；`+chat-list` / `+at-me` / `+chat-members-list` / `+search-msg` / mget 媒体 / reaction / 引用；企微 cursor 读、`message files get`、群全部消息、`chat groups list`；`desk.baselines.<platform>` 与 `runtime.streams.<platform>`；版本门槛进 whoami / doctor | `dsh-plugin/lib/{im,poller,app,command,turns,state}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`references/wecom.md`、`references/dingtalk.md`、契约 01/02/03、`docs/specs/active/0067-企微与钉钉适配补齐.md` |
+| 2026-11-30 | 企微 / 钉钉适配补齐（0067，已归档）：钉钉双 ID + 三种目标路由；`+chat-list` / `+at-me` / `+chat-members-list` / `+search-msg` / mget 媒体 / reaction / 引用；企微 cursor 读、`message files get`、群全部消息、`chat groups list`；`desk.baselines.<platform>` 与 `runtime.streams.<platform>`；版本门槛进 whoami / doctor | `dsh-plugin/lib/{im,poller,app,command,turns,state}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`references/wecom.md`、`references/dingtalk.md`、契约 01/02/03、`docs/specs/archive/0067-企微与钉钉适配补齐.md` |
 | 2026-11-23 | 服务对象筛选与搜索（0054，已归档，真机已验）：群聊 / 人物两段各加名称搜索 + 状态 chips + 平台下拉 + facet 计数；空态可一键复位；纯前端、不改接口 | `dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`docs/specs/archive/0054-服务对象筛选与搜索.md`、`CHANGELOG.md` |
 | 2026-11-23 | 文档收敛（0055）：16 个已实现 spec + plan 归档；active 上限 2、plan 按需、目标版本闸进 `verify_docs` | `docs/specs/README.md`、`docs/AGENTS.md §4`、`scripts/verify_docs.py`、`docs/specs/archive/README.md` |
 | 2026-11-23 | 引用消息进载荷（0053，已归档，真机已验）：飞书 `reply_to` + `+messages-mget` 补原文，载荷加 `↪ 引用` 行；取不到明说；企微 / 钉钉不接 | `dsh-plugin/lib/{im,state,poller,turns}.js`、契约 01/02、`docs/specs/archive/0053-引用消息进载荷.md` |
@@ -66,12 +66,12 @@
 4. **0062 残留（低频）**：会话压缩后只补口径 / 运行形态 / 记忆路径 / 硬门，不重新注入
    `/cyber-im-avatar` 手势；若规则正文恰被压缩掉，最坏表现是沉默或停手（安全侧）。彻底解决
    需评估压缩后补手势的 token 成本，下次做载荷相关 spec 时一起看。
-5. **真实客户 live turn / 真实平台媒体**：0013 / 0017 只做过合成验证，真实飞书 / 企微
-   图片、文件、语音尚未命中；等用户在场或指定测试会话时补，不主动外发。
+5. **0067 真机（中优先）**：钉钉测试会话跑「双 ID → 命中 → 引用 → 媒体 → 回执 → 发送」；
+   企微跑「cursor 三页 → 媒体 → 发送身份」；0013 / 0017 的真实平台媒体同批补，不主动外发。
 6. **历史待回清理**：旧库迁移带来的约 50 条 pending 是否一次清掉，待用户拍板。
 7. **0.5.0 屏蔽的 UI 端到端截图**：功能已过测试，截图验证仍中断。
-8. **钉钉真发与真人闭环**：轮询 / 唤醒 / 发送已支持，真实发送只到 dry-run；真发前先定
-   `--ai-tag` 口径（默认给消息打 AI 标识），再找真人会话跑「命中 → 草稿 → 发送 → 重挂」。
+8. **钉钉真发与真人闭环**：轮询 / 唤醒 / 发送已支持，真实发送只到 dry-run；`--ai-tag` 保留
+   默认（给消息打 AI 标识），真发前确认组织合规，再找真人会话跑「命中 → 草稿 → 发送 → 重挂」。
 
 ## 下一步
 
