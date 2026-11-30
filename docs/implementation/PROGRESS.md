@@ -5,12 +5,13 @@
 
 ## 更新时间
 
-2026-11-30（0.29.0 已发布；0068 缺口与开场轮修正已归档，自动测试 498 绿；企微 / 钉钉真机未验，风险见 references）
+2026-11-30（0.29.0 已发布；0068 / 0069 已归档，自动测试 500 绿；企微 / 钉钉真机未验，风险见 references）
 
 ## 最近批次
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-11-30 | 只对值守会话发消息（0069，已归档）：默认禁止向当前值守会话之外发消息（含拉群、拉人、转发，同一人换渠道也算）；客户提「拉个群」「找某某」不代做；全自动不解除；只有本人说清「发给谁、发什么」（或拉谁进群）才放行那一条 | `SKILL.md`、`dsh-plugin/lib/prompt.js`、`dsh-plugin/tests/{prompt-rules,prompt-snapshot}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`README.md`、`dsh-plugin/README.md`、`references/troubleshooting.md`、`docs/specs/archive/0069-值守只对会话发消息.md` |
 | 2026-11-30 | 缺口与开场轮说真话（0068，已归档）：慢车道改按 `chats.read_at` 判缺口（安静群不再每轮记假缺口），提示去「刷屏」并按本会话只提一次；开场补拉失败重试一次并如实写「补拉没成功」，不再冒充「没有新消息」；契约 02 加 `read_at`；新增 3 条测试 + 2 个快照 | `dsh-plugin/lib/{state,poller,turns,app,prompt}.js`、`dsh-plugin/tests/{poller,turns,prompt-rules}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`docs/specs/contracts/02-storage.md`、`docs/specs/archive/0068-缺口与开场轮说真话.md`、`CHANGELOG.md` |
 | 2026-11-30 | 0.29.0 发布：0067 进版；Trusted Publishing 成功（run 46345819137，3m31s）；npm latest 0.29.0（tarball 200）；tag `v0.29.0`；市场索引指向 0.29.0；企微 / 钉钉只做命令形状核对与合成测试，真机未验 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、[run 46345819137](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46345819137) |
 | 2026-11-27 | 触发时间窗与去重（0066，已归档）：重载后 31 个会话补读旧账、13 个会话各起一轮并新建 10 个 DSH 会话；改为只处理最近 10 分钟、窗口外记 `skip=out-of-window` 不建会话；`seen` 持久记录 + 老 state 用 `recent` 播种；流 / 区间读最多回看 10 分钟，全局每分钟 5 个会话兜底；补 5 组测试 | `dsh-plugin/lib/{poller,state}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`dsh-plugin/tests/{stream,state}.test.mjs`、契约 02、`docs/specs/archive/0066-触发时间窗与去重.md`、`CHANGELOG.md` |
@@ -23,9 +24,6 @@
 | 2026-11-24 | 0.26.0 发布：0056–0061 进版；Trusted Publishing 成功（run 45343717026，4m39s，版本自检通过）；npm latest 0.26.0（06:57:01Z）；tag `v0.26.0`；市场索引指向 0.26.0；npm / 自托管索引 / awesome 收录三处描述同步 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、[run 45343717026](https://github.com/buger-gif/cyber-im-avatar/actions/runs/45343717026)、[awesome PR #18426](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/18426) |
 | 2026-11-24 | 进度卡等待期与群聊（0061，已归档，真机已验）：卡片按等待期而非 turn，发信即撤回、面板记 `replied`；连续指令 handoff 同一张卡；开场不建卡；飞书群聊新增默认关闭的独立开关与单群三态 | `dsh-plugin/lib/{progress,turns,im,state,app}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、契约 01/02/03、`docs/specs/archive/0061-进度卡等待期与群聊.md`、ADR 0020 |
 | 2026-11-24 | 发言权默认沉默（0060，已归档，真机已验）：默认动作改为沉默；发言要有增量或真人明确在问；机器告警 / 催办卡的角色 @ 不算叫我干活，机器人发过 / 卡片写着 / 自己说过的不重复；日报加 `[未回]` | `dsh-plugin/lib/{profiles,turns,duty}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`SKILL.md`、`docs/decisions/implemented/0019-发言权默认沉默.md` |
-
-| 日期 | 主题 | 证据 |
-| --- | --- | --- |
 | 2026-11-24 | 任务完成收尾（0059，已归档，真机已验）：保活轮写 `[值守收尾]` 标记，插件记 `closing` + 2 天观察；新命中 / 待回 / 在飞取消，到期无新活才退役；7 天静默退役跳过 closing | `dsh-plugin/lib/{duty,state,poller,turns}.js`、`dsh-plugin/web/panel.js`、契约 01/02/03、`docs/specs/archive/0059-任务完成收尾.md` |
 | 2026-11-24 | 分身值守筛选（0058，已归档，真机已验）：「值守中」列表加名称搜索 + 状态 chips（处理中 / 上轮失败 / 待回）+ 平台下拉 + facet 计数与「命中 N / 总 M」+ 空态复位；沿 0054 的 `filterBar`，卡片建一次只按条件挂载；纯前端、不改接口 | `dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`docs/specs/archive/0058-分身值守筛选.md` |
 | 2026-11-24 | 人员承诺边界（0056，已归档，真机已验）：只拦本人到场 / 拍板（参会、约时间、出差、签字、付款、授权、接受风险）；查证 / 复测 / 修复 / 文档 / 解释 / 催办由分身直接做，不再进 P1 | `SKILL.md`、`dsh-plugin/lib/turns.js`、`dsh-plugin/lib/duty.js`、`docs/specs/archive/0056-人员承诺边界.md` |
@@ -41,10 +39,12 @@
 
 - **0067 已归档（已验收）**：P0（双 ID / 目标路由 / cursor / 媒体 / 群模式 / 版本门槛）、
   钉钉 1.0.70 parity（列表 / 区间 / @我 / 搜索 / 成员 / 引用 / 媒体 / 回执 / 账号流 /
-  启动扫描）、企微可用子集（最近群 / 全部消息 / 媒体）已写；自动测试 488 绿，真机字段与授权差异挂账；active 空，下一个号 0069。
+  启动扫描）、企微可用子集（最近群 / 全部消息 / 媒体）已写；自动测试 488 绿，真机字段与授权差异挂账；active 空，下一个号 0070。
 - **0.29.0 已发布**：npm latest 0.29.0、tag `v0.29.0`，Trusted Publishing run
   [46345819137](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46345819137) 成功；市场索引指向 0.29.0。企微 / 钉钉真机未验，风险与 probe 步骤见 `references/wecom.md` / `references/dingtalk.md`。
 - **0068 已归档（已验收）**：缺口改按 `chats.read_at` 判定（安静群不再每轮记假缺口，提示按本会话只提一次）；开场补拉失败重试一次并如实写「补拉没成功」；自动测试 498 绿，契约 02 已同步；真机复现「开场补拉失败」的具体原因仍缺，下次出现会带着 `probeError` 进载荷。
+- **0069 已归档（已验收）**：默认禁止向当前值守会话之外发消息（含拉群、拉人、转发，同一人换渠道也算）；
+  客户提出不代做，全自动不解除；硬门 130 → 158 字、压缩后仍自包含；自动测试 500 绿，真机观察挂账。
 - **中断卡死兜底已落地**：0063 在隔离的 DSH 0.2.2-rc.5 宿主 + 模拟网关实测——关闭开关时复现
   400，开启后同一会话续聊成功，聊天转录看不到占位文案。桌面 app 未重启（避免中断当前会话）。
 - **市场收录与描述**：条目 PR [#11669](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/11669) 已合并；npm 描述、README、自托管索引（`--source npm`）、awesome 条目（描述更新 PR [#18426](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/18426) 等评审）口径一致——默认沉默、承诺边界、值守生命周期、进度卡发信即撤回。
@@ -70,11 +70,12 @@
 7. **0.5.0 屏蔽的 UI 端到端截图**：功能已过测试，截图验证仍中断。
 8. **钉钉真发与真人闭环**：轮询 / 唤醒 / 发送已支持，真实发送只到 dry-run；`--ai-tag` 保留
    默认（给消息打 AI 标识），真发前确认组织合规，再找真人会话跑「命中 → 草稿 → 发送 → 重挂」。
+9. **0069 真机观察（中优先）**：值守会话里让客户说「拉个群 / 把材料发给某某」，确认只在本会话回复并记 P1，不建群、不拉人、不给第三人发消息。
 
 ## 下一步
 
 1. 等 awesome-dsh-plugin 描述更新 PR #18426 合并；评审要求改就推同一分支，不重开 PR。
-2. 等真实客户消息 / 媒体命中；只观察，不主动给真实客户发消息。
+2. 等真实客户消息 / 媒体命中；只观察，不主动给真实客户或会话外的人发消息。
 3. 用户确认后清理历史待回；钉钉补真人闭环；补 0.5.0 屏蔽 UI 端到端截图。
 4. 下次发版前按 runbook 把 `prompt-stats` 读数抄进当日 log。
 

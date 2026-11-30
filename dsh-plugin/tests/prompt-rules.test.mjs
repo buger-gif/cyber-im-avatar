@@ -231,6 +231,20 @@ test("硬门自包含：压缩后仅剩这一行也能覆盖 §承诺边界 的�
   assert.match(p, /不答应、不定时间/);
   assert.match(p, /能查、能核、能测、能修、能写/);
   assert.match(p, /具体安排我确认后答复/);
+  // 只对当前会话发消息：压缩后 skill 正文可能不在上下文里，这一行必须自己兜住。
+  assert.match(p, /只回本会话/);
+  assert.match(p, /不拉群、拉人、转发、不发到别的会话/);
+  assert.match(p, /本人批准才发/);
+});
+
+test("skill 固化「只对值守会话发消息」：第三方外发默认禁止", () => {
+  const skill = fs.readFileSync(SKILL_MD, "utf8");
+  assert.match(skill, /只对值守会话发消息/);
+  assert.match(skill, /不拉群、拉人进群、转发/);
+  assert.match(skill, /全自动不解除这一条/);
+  assert.match(skill, /只有本人在会话里说清「发给谁、发什么」（或「拉谁进哪个群」）才放行那一条/);
+  // 旧的第三方外发许可必须消失，否则与铁律打架。
+  assert.doesNotMatch(skill, /可以同步、催办、要材料/);
 });
 
 test("形态判据覆盖全部载荷家族：skill 里点名了心跳 / 值守台 / 命中", () => {
