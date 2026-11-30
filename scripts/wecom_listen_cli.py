@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """企业微信（wecom-cli / @wecom/cli）监听入口。通用引擎见 listen_core.py。
 
-按 wecom-cli 1.3.4 实测命令实现（2026-10 校准）：
+按 wecom-cli 1.3.4 的命令/schema 核对（2026-11；真机字段仍需 probe）：
   whoami : wecom-cli auth show            → 文本 "Status: authorized / Bot ID: ..."
   list   : wecom-cli chat messages list   → --chat-id / --begin-time / --end-time（必填，仅最近 7 天）
   send   : wecom-cli message send         → --chat-id / --msg-type text / --text '{"content":"..."}'

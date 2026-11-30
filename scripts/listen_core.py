@@ -123,11 +123,15 @@ class Listener:
         return None
 
     # ---- 取消息 ---------------------------------------------------------
-    def _candidate_commands(self, by_user):
+    def _candidate_commands(self, by_user, target=""):
         """返回候选命令模板列表：优先链，其次单条。"""
         if by_user and self.ad.get("cmd_list_user"):
             chain = self.ad.get("cmd_list_user_chain")
             return chain or [self.ad["cmd_list_user"]]
+        # 钉钉 openDingTalkId（Dd…）不是 userId，不能用 --user 读。
+        if (not by_user and self.ad.get("cmd_list_open")
+                and str(target).startswith("Dd")):
+            return [self.ad["cmd_list_open"]]
         chain = self.ad.get("cmd_list_chain")
         return chain or [self.ad["cmd_list"]]
 
@@ -148,7 +152,7 @@ class Listener:
     def fetch_messages(self, target, by_user=False):
         """返回 (ok, msgs | error_raw)。msgs 统一为「最新在前」。"""
         last_err = None
-        cands = self._candidate_commands(by_user)
+        cands = self._candidate_commands(by_user, target)
         key = "user" if by_user else "chat"
         cached = self._good.get(key)
         if cached in cands:  # 已验证过的命令排最前

@@ -518,14 +518,14 @@ PLATFORMS = {
         "cmd_recent": ["chat", "+recent-conversations"],
         # 实测返回 {"ok":true,"data":{"conversations":[{conversationId,name,type}]}}
         "f_recent_items": [["data", "conversations"], ["conversations"], ["items"], ["result"], ["chats"]],
-        "cmd_chats": ["chat", "+chat-list"],
+        "cmd_chats": ["chat", "+chat-list", "--types", "group,p2p", "--page-size", "50"],
         "f_chat_items": [["conversations"], ["chats"], ["items"], ["result"]],
         "f_chat_id": [["openConversationId"], ["conversationId"], ["chatId"]],
         "cmd_msgs": ["chat", "+chat-messages", "--group", "{chat_id}", "--limit", "50"],
         "f_msg_items": [["messages"], ["data", "messages"], ["result", "messages"]],
         "f_msg_sender": [["senderId"], ["sender", "userId"], ["sender"]],
         "f_msg_content": [["text", "content"], ["text"], ["content"]],
-        "supports_page_all": False,
+        "supports_page_all": True,
         "reply_user": 'dws chat +messages-send --as user --user {chat_id} '
                       '--text "$(cat /tmp/reply.txt)"',
         "reply_group": 'dws chat +messages-send --as user --chat-id {chat_id} '

@@ -27,15 +27,30 @@ test("dingtalk conversation ids are told apart from user ids", () => {
 
 test("dingtalk whoami reads userId and name from profile list", async () => {
   const a = adapter();
+  a.run = async (args) => {
+    if (args.includes("get-self")) {
+      return { rc: 0, raw: "", json: { openDingTalkId: "Dd_self", userId: "user-1" } };
+    }
+    return { rc: 0, raw: "", json: { ok: true, profiles: [{ userId: "user-1", name: "示例本人" }] } };
+  };
+  const r = await a.whoami();
+  assert.equal(r.ok, true);
+  assert.equal(r.self_id, "user-1");
+  assert.deepEqual(r.self_ids, ["Dd_self", "user-1"]);
+  assert.equal(r.name, "示例本人");
+});
+
+test("dingtalk whoami pauses when openDingTalkId cannot be resolved", async () => {
+  const a = adapter();
+  a.ad.require_dual_id = true;
   a.run = async () => ({
     rc: 0, raw: "",
     json: { ok: true, profiles: [{ userId: "user-1", name: "示例本人" }] },
   });
   const r = await a.whoami();
-  assert.equal(r.ok, true);
-  assert.equal(r.self_id, "user-1");
+  assert.equal(r.ok, false);
+  assert.match(r.detail, /openDingTalkId/);
   assert.deepEqual(r.self_ids, ["user-1"]);
-  assert.equal(r.name, "示例本人");
 });
 
 test("dingtalk whoami adds openDingTalkId from get-self for sender matching", async () => {

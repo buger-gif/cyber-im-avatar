@@ -46,6 +46,9 @@ STATE_DIR = os.path.join(ENV_DIR, "states")
 
 TS = "references/troubleshooting.md"
 
+# 适配层按这些版本写命令；低于门槛时插件会暂停该平台，体检要直接说清怎么升。
+MIN_CLI_VERSION = {"wecom": "1.3.4", "dingtalk": "1.0.70"}
+
 
 # ---------------------------------------------------------------- 基础工具
 def run(argv, timeout=30):
@@ -129,6 +132,21 @@ def check_cli(rep):
     ver = (out.splitlines()[0] if out else "") or err.splitlines()[:1]
     if rc == 0 and out:
         rep.add("version", "ok", ver[:80])
+        need = MIN_CLI_VERSION.get(rep.platform)
+        m = re.search(r"(\d+)\.(\d+)\.(\d+)", out)
+        if need and m:
+            cur = tuple(int(x) for x in m.groups())
+            floor = tuple(int(x) for x in need.split("."))
+            if cur < floor:
+                rep.add("version_min", "fail", f"{cur[0]}.{cur[1]}.{cur[2]} < {need}",
+                        fix=f"升级 {rep.cli} 到 >= {need}（npm install -g "
+                            f"{'@wecom/cli' if rep.platform == 'wecom' else 'dingtalk-workspace-cli'}）",
+                        ref="a")
+            else:
+                rep.add("version_min", "ok", f">= {need}")
+        elif need:
+            rep.add("version_min", "warn", "版本号解析不出来，无法确认最低版本",
+                    fix=f"{rep.cli} --version 看输出", ref="a")
     else:
         rep.add("version", "warn", f"取版本失败 rc={rc}",
                 fix=f"{rep.cli} {'--version' if rep.platform != 'dingtalk' else 'version'}",

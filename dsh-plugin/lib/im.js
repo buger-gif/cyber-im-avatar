@@ -30,6 +30,7 @@ export const PLATFORM_META = {
 export const MEDIA_ADAPTERS = {
   feishu: { types: ["image", "file", "audio", "media", "post"] },
   wecom: { types: ["image", "file", "voice", "video"] },
+  dingtalk: { types: ["image", "file", "audio", "voice", "video"] },
 };
 
 const PLACEHOLDER = {
@@ -151,6 +152,11 @@ export const ADAPTERS = {
       "--output-dir", "{output_dir}"],
     cmd_send: ["message", "send", "--chat-id", "{chat_id}",
       "--msg-type", "text", "--text", "{text}"],
+    cmd_chats: ["chat", "groups", "list", "--begin-time", "{begin_time}",
+      "--end-time", "{end_time}"],
+    f_chats: [["chats"], ["data", "chats"]],
+    f_chat_id: [["chat_id"]],
+    f_chat_name: [["chat_name"], ["name"]],
     cmd_search: ["contact", "users", "search", "--keywords", "{q}"],
     f_items: [["messages"], ["data", "messages"]],
     f_count: [["messages_count"], ["data", "messages_count"]],
@@ -191,6 +197,8 @@ export const ADAPTERS = {
       ["result", 0, "openDingTalkId"], ["data", 0, "openDingTalkId"],
       ["profile", "openDingTalkId"], ["user", "openDingTalkId"]],
     require_fresh_self: true,
+    // 钉钉消息 senderId 可能是 openDingTalkId；拿不到就无法安全判定本人，宁可暂停。
+    require_dual_id: true,
     cmd_list: ["chat", "+chat-messages", "--group", "{chat_id}", "--limit", "{limit}"],
     cmd_list_user: ["chat", "+chat-messages", "--user", "{chat_id}", "--limit", "{limit}"],
     cmd_list_open: ["chat", "+chat-messages", "--open-dingtalk-id", "{chat_id}",
@@ -204,11 +212,28 @@ export const ADAPTERS = {
     cmd_list_since_open: ["chat", "+chat-messages", "--open-dingtalk-id", "{chat_id}",
       "--start", "{start}", "--end", "{end}", "--order", "desc",
       "--page-all", "--page-limit", "{page_limit}"],
-    cmd_chats: ["chat", "+recent-conversations"],
-    f_chats: [["data", "conversations"], ["conversations"], ["items"], ["chats"]],
-    f_chat_id: [["conversationId"], ["openConversationId"], ["chat_id"]],
-    f_chat_name: [["name"], ["title"]],
-    f_chat_mode: [["type"], ["conversationType"], ["chat_type"]],
+    cmd_chats: ["chat", "+chat-list", "--types", "group,p2p", "--page-size", "{limit}"],
+    f_chats: [["chats"], ["data", "chats"], ["data", "conversations"], ["conversations"],
+      ["items"]],
+    f_chat_id: [["openConversationId"], ["conversationId"], ["chat_id"]],
+    f_chat_name: [["name"], ["title"], ["conversationTitle"]],
+    f_chat_mode: [["conversationType"], ["type"], ["chat_type"]],
+    cmd_chat_members: ["chat", "+chat-members-list", "--conversation-id", "{chat_id}",
+      "--member-types", "user", "--format", "json"],
+    cmd_at_me: ["chat", "+at-me", "--days", "{days}", "--page-all",
+      "--limit", "50", "--page-limit", "20", "--format", "json"],
+    // 本人 @ 自己的启动指令：服务端先收窄，调用方仍按关键词与 mention 复核。
+    cmd_self_mentions: ["chat", "+search-msg", "--senders", "{sender}",
+      "--at-ids", "{sender}", "--start", "{start}", "--end", "{end}",
+      "--page-all", "--page-size", "50", "--no-reactions", "--format", "json"],
+    // 账号级流：按值守会话收窄，不能直接用 message list-all 拉全部可见会话。
+    cmd_search_messages: ["chat", "+search-msg", "--start", "{start}", "--end", "{end}",
+      "--page-all", "--page-size", "50", "--page-limit", "{page_limit}",
+      "--no-reactions", "--format", "json"],
+    cmd_mget: ["chat", "+messages-mget", "--msg-ids", "{msg_id}",
+      "--download-resources", "--no-threads", "--output-dir", ".", "--format", "json"],
+    cmd_reaction: ["chat", "+messages-add-emoji", "--conversation-id", "{chat_id}",
+      "--msg-id", "{msg_id}", "--emoji", "{emoji}", "--format", "json"],
     cmd_search: ["contact", "user", "search", "--query", "{q}"],
     f_search_items: [["result"], ["users"], ["data", "result"], ["data", "users"]],
     f_search_id: [["userId"], ["userid"], ["openDingTalkId"]],
@@ -229,11 +254,24 @@ export const ADAPTERS = {
     f_complete: [["complete"], ["data", "complete"]],
     f_msg_id: [["messageId"], ["openMessageId"], ["msgId"], ["message_id"], ["id"]],
     f_sender: [["senderId"], ["sender", "userId"], ["sender", "id"], ["sender"]],
-    f_sender_name: [["senderName"], ["sender", "name"]],
+    f_sender_name: [["senderName"], ["sender", "name"], ["sender"]],
     f_content: [["text", "content"], ["text"], ["content"]],
     f_time: [["createTime"], ["sendTime"], ["create_time"]],
     f_type: [["messageType"], ["msgType"], ["msgtype"], ["type"]],
     f_mentions: [["mentions"], ["atUsers"]],
+    f_quote: [["quotedMessage"], ["quote"]],
+    f_at_messages: [["messages"], ["data", "messages"], ["result", "messages"]],
+    f_at_chat_id: [["conversationId"], ["openConversationId"], ["chatId"], ["chat_id"]],
+    f_at_chat_name: [["conversationTitle"], ["chatName"], ["conversationName"],
+      ["chat_name"]],
+    f_at_chat_type: [["conversationType"], ["chatType"], ["chat_type"]],
+    f_member_count: [["counts", "users"], ["data", "counts", "users"]],
+    f_member_complete: [["buckets", "users", "complete"],
+      ["data", "buckets", "users", "complete"]],
+    f_stream_complete: [["complete"], ["data", "complete"]],
+    f_search_has_more: [["hasMore"], ["data", "hasMore"]],
+    f_total: [["total"], ["data", "total"]],
+    f_resources: [["resourceRefs"], ["resources"]],
     order: "desc",
   },
 };
@@ -258,6 +296,11 @@ export function dig(obj, paths) {
     if (ok && cur !== undefined) return cur;
   }
   return undefined;
+}
+
+/** 名称字段只接受字符串；对象型 sender 不能变成 "[object Object]"。 */
+function textOf(value) {
+  return typeof value === "string" ? value : (typeof value === "number" ? String(value) : "");
 }
 
 export function redact(value, limit = 600) {
@@ -579,6 +622,11 @@ function kindForType(msgType, key = "") {
   return "file";
 }
 
+/** 会话类型归一：钉钉 p2p 投影是 direct，飞书/企微用 p2p / group。 */
+function chatKindOf(mode) {
+  return /p2p|direct|single/i.test(String(mode || "")) ? "p2p" : "group";
+}
+
 function resolveInside(dir, file) {
   const p = path.isAbsolute(file) ? file : path.resolve(dir, file);
   const rel = path.relative(dir, p);
@@ -602,6 +650,19 @@ function findOutput(dir, stem, savedPath) {
     .map((e) => path.join(dir, e.name))
     .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
   return hit || "";
+}
+
+/** 递归列出目录里的文件（只用于找 CLI 新落盘的媒体，深度有限）。 */
+function listFilesRec(dir, depth = 3) {
+  const out = [];
+  let entries;
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
+  for (const e of entries) {
+    const p = path.join(dir, e.name);
+    if (e.isFile()) out.push(p);
+    else if (e.isDirectory() && depth > 0) out.push(...listFilesRec(p, depth - 1));
+  }
+  return out;
 }
 
 
@@ -702,6 +763,12 @@ export class Adapter {
       }
       return this.downloadWecom(message, { dir, timeoutMs, media });
     }
+    if (this.platform === "dingtalk") {
+      if (!this.ad.cmd_mget) {
+        return { ok: false, files: [], unsupported: true, error: "media_command_unavailable" };
+      }
+      return this.downloadDingtalk(message, { dir, timeoutMs, media });
+    }
     return { ok: false, files: [], error: "platform_not_supported", unsupported: true };
   }
 
@@ -784,6 +851,67 @@ export class Adapter {
     }
     media.pruneEmptyDirs(dir);
     return { files, error: errors.join("; "), count: use.length };
+  }
+
+  async downloadDingtalk(message, { dir, timeoutMs, media }) {
+    const msgId = String(message?.msg_id || "");
+    if (!msgId) return { ok: false, files: [], error: "missing_msg_id" };
+    try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); } catch { /* best effort */ }
+    const before = new Set(listFilesRec(dir));
+    const res = await this.run(
+      this.argv(this.ad.cmd_mget, { msg_id: msgId }),
+      Math.max(1, Number(timeoutMs) / 1000),
+      { cwd: dir },
+    );
+    if (res.rc !== 0) {
+      const raw = String(res.raw || `rc=${res.rc}`);
+      const unsupported = /unknown command|unrecognized|not found|no such|不支持/i.test(raw);
+      return { ok: false, files: [], unsupported, error: redact(raw, 200) };
+    }
+    const refs = [];
+    const seen = new Set();
+    const walk = (node) => {
+      if (Array.isArray(node)) { for (const it of node) walk(it); return; }
+      if (!node || typeof node !== "object") return;
+      const local = node.local_path || node.localPath || node.saved_path || node.savedPath
+        || node.relative_path || node.relativePath || node.file_path;
+      const name = node.file_name || node.fileName || node.name || "";
+      const type = node.media_type || node.mediaType || node.type || "";
+      if (local && !seen.has(String(local))) {
+        seen.add(String(local));
+        refs.push({ local: String(local), name: String(name), type: String(type) });
+      }
+      for (const v of Object.values(node)) {
+        if (v && typeof v === "object") walk(v);
+      }
+    };
+    walk(res.json);
+    // 没有 ledger 路径时，用「调用前后新增的文件」兜底；仍然只落进消息媒体目录。
+    const fresh = listFilesRec(dir).filter((p) => !before.has(p));
+    const files = [];
+    const errors = [];
+    for (let i = 0; i < refs.length && files.length < 20; i += 1) {
+      const r = refs[i];
+      let src = resolveInside(dir, r.local);
+      if (!src && path.isAbsolute(r.local) && fs.existsSync(r.local)
+        && fs.statSync(r.local).isFile()) src = r.local;
+      if (!src) { errors.push(`missing_local_path:${r.name || i}`); continue; }
+      const kind = kindForType(r.type || message.msg_type);
+      const name = r.name || path.basename(src);
+      const finalName = path.extname(name) || !path.extname(src) ? name : `${name}${path.extname(src)}`;
+      const dest = media.keep(dir, src, finalName || `${kind}${path.extname(src)}`);
+      files.push({ path: dest, kind, name: path.basename(dest) });
+    }
+    for (const src of fresh) {
+      if (files.length >= 20) break;
+      if (refs.some((r) => resolveInside(dir, r.local) === src)) continue;
+      const kind = kindForType(message.msg_type);
+      const name = path.basename(src);
+      const dest = media.keep(dir, src, name);
+      files.push({ path: dest, kind, name: path.basename(dest) });
+    }
+    if (files.length) return { ok: true, files, error: errors.join("; ") };
+    return { ok: false, files, error: errors.join("; ") || "no_file" };
   }
 
   async downloadWecom(message, { dir, timeoutMs, media }) {
@@ -930,10 +1058,17 @@ export class Adapter {
         }
       }
       const tok = dig(json, this.ad.f_token_status);
+      const ids = [...new Set([openId, selfId].map(String).filter(Boolean))];
+      if (this.ad.require_dual_id && !openId) {
+        return {
+          ok: false, self_id: selfId, self_ids: ids, open_id: "",
+          name,
+          detail: "钉钉未取到 openDingTalkId；无法安全区分本人消息，已暂停自动值守。"
+            + "请确认 dws 版本 >= 1.0.70 并重新登录后再试",
+        };
+      }
       return {
-        ok: true, self_id: selfId,
-        self_ids: [...new Set([openId, selfId].map(String).filter(Boolean))],
-        open_id: openId,
+        ok: true, self_id: selfId, self_ids: ids, open_id: openId,
         name, detail: tok ? `token=${tok}` : "",
       };
     }
@@ -988,26 +1123,44 @@ export class Adapter {
     const now = new Date();
     const from = start ? new Date(start) : new Date(now.getTime() - 24 * 3600 * 1000);
     const to = end ? new Date(end) : now;
-    const kw = { start: isoWithOffset(from), end: isoWithOffset(to) };
-    let args = this.argv(this.ad.cmd_at_me, kw);
     const ids = (Array.isArray(chatIds) ? chatIds : []).map(String).filter(Boolean);
-    if (ids.length) args = args.concat(["--chat-id", ids.join(",")]);
-    const { rc, json, raw } = await this.run(args, 60);
-    if (rc !== 0 || !json) {
-      return { ok: false, items: [], error: redact(raw || `rc=${rc}`, 300) };
+    const kw = { start: isoWithOffset(from), end: isoWithOffset(to) };
+    if (this.platform === "dingtalk") {
+      // +at-me 只有「最近 N 天」，不能传精确起止；取整到天后再本地按时间裁。
+      kw.days = String(Math.max(1, Math.ceil((to.getTime() - from.getTime()) / 86400000)));
     }
-    const rows = dig(json, this.ad.f_at_messages);
-    if (rows === undefined || rows === null) {
-      return { ok: false, items: [], error: "SCHEMA_MISMATCH " + redact(JSON.stringify(outline(json)), 300) };
-    }
+    const groups = this.platform === "dingtalk" && ids.length ? ids : [""];
     const items = [];
-    for (const it of (Array.isArray(rows) ? rows : [])) {
-      const m = this.norm(it);
-      if (!m) continue;
-      m.chat_id = String(it.chat_id || "");
-      m.chat_name = String(dig(it, this.ad.f_at_chat_name) || m.chat_id);
-      m.chat_type = String(dig(it, this.ad.f_at_chat_type) || "");
-      if (m.chat_id) items.push(m);
+    for (const group of groups) {
+      let args = this.argv(this.ad.cmd_at_me, kw);
+      if (this.platform === "dingtalk") {
+        if (group) args = args.concat(["--group", group]);
+      } else if (ids.length) {
+        args = args.concat(["--chat-id", ids.join(",")]);
+      }
+      const { rc, json, raw } = await this.run(args, 60);
+      if (rc !== 0 || !json) {
+        if (items.length) break;
+        return { ok: false, items: [], error: redact(raw || `rc=${rc}`, 300) };
+      }
+      const rows = dig(json, this.ad.f_at_messages);
+      if (rows === undefined || rows === null) {
+        if (items.length) break;
+        return { ok: false, items: [], error: "SCHEMA_MISMATCH " + redact(JSON.stringify(outline(json)), 300) };
+      }
+      for (const it of (Array.isArray(rows) ? rows : [])) {
+        const m = this.norm(it);
+        if (!m) continue;
+        m.chat_id = String(dig(it, this.ad.f_at_chat_id) || it.chat_id || "");
+        m.chat_name = String(dig(it, this.ad.f_at_chat_name) || m.chat_id);
+        m.chat_type = String(dig(it, this.ad.f_at_chat_type) || "");
+        m.server_at_me = this.platform === "dingtalk";
+        const epoch = Number(m.ts_epoch) || 0;
+        // 飞书服务端已按 start/end 过滤；钉钉 +at-me 只有「最近 N 天」，必须本地再裁。
+        if (this.platform === "dingtalk" && epoch
+          && (epoch < from.getTime() / 1000 - 1 || epoch > to.getTime() / 1000 + 1)) continue;
+        if (m.chat_id) items.push(m);
+      }
     }
     return { ok: true, items, error: "" };
   }
@@ -1043,9 +1196,11 @@ export class Adapter {
     for (const it of (Array.isArray(rows) ? rows : [])) {
       const m = this.norm(it);
       if (!m) continue;
-      m.chat_id = String(it.chat_id || "");
+      m.chat_id = String(dig(it, this.ad.f_at_chat_id) || it.chat_id || "");
       m.chat_name = String(dig(it, this.ad.f_at_chat_name) || "");
       m.chat_type = String(dig(it, this.ad.f_at_chat_type) || "");
+      // 钉钉服务端已按 sender=本人 + @本人 收窄；本地没有 mentions 时以这个标记兜底。
+      m.server_at_me = this.platform === "dingtalk";
       if (m.chat_id) items.push(m);
     }
     return { ok: true, items, error: "" };
@@ -1063,6 +1218,14 @@ export class Adapter {
       this.argv(this.ad.cmd_chat_members, { chat_id: String(chatId || "") }), 60);
     if (rc !== 0 || !json) {
       return { ok: false, known: false, count: 0, error: redact(raw || `rc=${rc}`, 300) };
+    }
+    if (this.ad.f_member_count) {
+      const count = Number(dig(json, this.ad.f_member_count));
+      const complete = dig(json, this.ad.f_member_complete);
+      if (Number.isFinite(count) && count >= 0) {
+        const known = complete === true;
+        return { ok: true, known, count, error: known ? "" : "truncated" };
+      }
     }
     const users = dig(json, this.ad.f_at_members);
     if (!Array.isArray(users)) {
@@ -1265,9 +1428,15 @@ export class Adapter {
       page_limit: String(Math.max(1, Math.min(Number(pageLimit) || 4, 40))),
     });
     const ids = (Array.isArray(chatIds) ? chatIds : []).map(String).filter(Boolean);
-    if (ids.length) args = args.concat(["--chat-id", ids.join(",")]);
+    if (ids.length) {
+      if (this.platform === "dingtalk") {
+        for (const id of ids) args = args.concat(["--chat-id", id]);
+      } else {
+        args = args.concat(["--chat-id", ids.join(",")]);
+      }
+    }
     const { rc, json, raw } = await this.runRead(args, 60);
-    if (rc !== 0 || !json) {
+    if (!json || (rc !== 0 && rc !== 7)) {
       return { ok: false, items: [], complete: null, total: 0, error: redact(raw || `rc=${rc}`, 300) };
     }
     if (json.ok === false) {
@@ -1284,14 +1453,20 @@ export class Adapter {
     for (const it of rows) {
       const m = this.norm(it);
       if (!m) continue;
-      m.chat_id = String(it.chat_id || "");
-      m.chat_type = String(it.chat_type || "");
-      m.chat_name = String(it.chat_name || "");
+      m.chat_id = String(dig(it, this.ad.f_at_chat_id) || it.chat_id || "");
+      m.chat_type = String(dig(it, this.ad.f_at_chat_type) || it.chat_type || "");
+      m.chat_name = String(dig(it, this.ad.f_at_chat_name) || it.chat_name || "");
       if (m.chat_id) items.push(m);
     }
+    const completeField = dig(json, this.ad.f_complete);
+    const moreField = dig(json, this.ad.f_search_has_more);
+    const hasMore = moreField === undefined ? dig(json, this.ad.f_has_more) : moreField;
+    const complete = completeField === true ? true
+      : (completeField === false ? false
+        : (hasMore === false ? true : (hasMore === true ? false : null)));
     return {
-      ok: true, items, error: "",
-      complete: dig(json, this.ad.f_search_has_more) === false,
+      ok: true, items, error: "", complete,
+      error_detail: rc === 7 ? `部分失败 rc=7：${redact(raw, 500)}` : "",
       total: Number(dig(json, this.ad.f_total)) || 0,
     };
   }
@@ -1322,7 +1497,7 @@ export class Adapter {
     const msg = {
       msg_id: String(mid),
       sender_id: String(dig(it, this.ad.f_sender) || ""),
-      sender_name: String(dig(it, this.ad.f_sender_name) || ""),
+      sender_name: textOf(dig(it, this.ad.f_sender_name)),
       content: displayContent(mtype, rawContent),
       ts,
       ts_epoch: parseTs(ts),
@@ -1336,6 +1511,22 @@ export class Adapter {
     msg.media_id = this.platform === "wecom"
       ? String(dig(it, this.ad.f_media_id) || "")
       : mediaIdOf(this.platform, { ...msg, content: rawContent });
+    // 钉钉把被引用消息直接嵌在 quotedMessage 里，不需要再 mget。
+    const quoted = dig(it, this.ad.f_quote);
+    if (quoted && typeof quoted === "object" && !Array.isArray(quoted)) {
+      const qid = String(dig(quoted, this.ad.f_msg_id) || "");
+      const qtype = String(dig(quoted, this.ad.f_type) || "text").toLowerCase();
+      const qcontent = String(dig(quoted, this.ad.f_content) || "");
+      msg.quote = {
+        msg_id: qid,
+        sender_id: String(dig(quoted, this.ad.f_sender) || ""),
+        sender_name: textOf(dig(quoted, this.ad.f_sender_name)),
+        content: displayContent(qtype, qcontent).slice(0, QUOTE_BODY_MAX),
+        ts: String(dig(quoted, this.ad.f_time) || ""),
+        msg_type: qtype,
+      };
+      if (qid) msg.reply_to = qid;
+    }
     return msg;
   }
 
@@ -1431,27 +1622,46 @@ export class Adapter {
 
   async listChats(limit = 15, { all = false } = {}) {
     if (!this.ad.cmd_chats) return { ok: false, items: [], error: "该平台 CLI 不提供会话枚举，只能用已登记目标" };
-    const args = this.argv(this.ad.cmd_chats, { limit: all && this.platform === "feishu" ? "100" : String(limit) });
-    // 飞书首轮/升级要用完整列表登记存量；旧版只拉第一页，旧群后来出现会被当成新群。
+    const fullPage = all ? "100" : String(limit);
+    const kw = { limit: fullPage };
+    // 企微 groups list 必填最近 7 天窗口；只返回有消息的群，正好当会话枚举。
+    if (this.platform === "wecom") Object.assign(kw, timeWindow(7 * 24 * 60));
+    const baseArgs = this.argv(this.ad.cmd_chats, kw);
+    let args = baseArgs;
+    // 飞书 / 钉钉首轮/升级要用完整列表登记存量；旧版只拉第一页，旧群后来出现会被当成新群。
     // 完整基线只取群（3k+ 会话时 p2p 会让单次命令超时）；日常列表仍 p2p,group。
-    if (all && this.platform === "feishu") {
+    if (all && (this.platform === "feishu" || this.platform === "dingtalk")) {
       const ti = args.indexOf("--types");
       if (ti >= 0 && args[ti + 1]) args[ti + 1] = "group";
+    }
+    if (all && (this.platform === "feishu" || this.platform === "dingtalk")) {
       args.push("--page-all", "--page-limit", "100");
     }
-    const { rc, json, raw } = await this.run(args, all ? 120 : 45);
-    if (rc !== 0 || !json) return { ok: false, items: [], error: redact(raw || `rc=${rc}`) };
-    const chats = dig(json, this.ad.f_chats) || [];
     const out = [];
-    for (const c of chats) {
-      const cid = dig(c, this.ad.f_chat_id) || c?.chat_id;
-      if (!cid) continue;
-      const mode = String(dig(c, this.ad.f_chat_mode) || "");
-      out.push({
-        chat_id: String(cid),
-        name: String(dig(c, this.ad.f_chat_name) || cid),
-        kind: mode.includes("p2p") ? "p2p" : "group",
-      });
+    let cursor = "";
+    const maxPages = this.platform === "wecom" && all ? 20 : 1;
+    for (let page = 0; page < maxPages; page += 1) {
+      args = cursor ? baseArgs.concat(["--cursor", cursor]) : baseArgs;
+      const { rc, json, raw } = await this.run(args, all ? 120 : 45);
+      if (rc !== 0 || !json) {
+        if (out.length) break;
+        return { ok: false, items: [], error: redact(raw || `rc=${rc}`) };
+      }
+      const chats = dig(json, this.ad.f_chats) || [];
+      for (const c of chats) {
+        const cid = dig(c, this.ad.f_chat_id) || c?.chat_id;
+        if (!cid) continue;
+        const mode = String(dig(c, this.ad.f_chat_mode) || "");
+        out.push({
+          chat_id: String(cid),
+          name: String(dig(c, this.ad.f_chat_name) || cid),
+          kind: chatKindOf(mode),
+        });
+      }
+      const next = String(dig(json, this.ad.f_next_cursor) || "");
+      const more = dig(json, this.ad.f_has_more) === true;
+      if (!more || !next || next === cursor) break;
+      cursor = next;
     }
     return { ok: true, items: out, error: "" };
   }
@@ -1525,14 +1735,18 @@ export class Adapter {
    * 给一条消息点表情回执。只有配了 cmd_reaction 的平台才走这里；
    * 失败只回错误字符串，由上层降级为日志，不影响 turn。
    */
-  async react(msgId, emoji = ACK_EMOJI) {
+  async react(chatId, msgId, emoji = "") {
     if (!this.ad.cmd_reaction) {
       return { ok: false, unsupported: true, error: "reaction_unavailable" };
     }
     const id = String(msgId || "");
     if (!id) return { ok: false, error: "missing_msg_id" };
+    // 飞书用 Get；钉钉的默认表情名是「收到」，不能把 Get 直接传过去。
+    const em = String(emoji || "") || (this.platform === "dingtalk" ? "收到" : ACK_EMOJI);
     const { rc, json, raw } = await this.run(
-      this.argv(this.ad.cmd_reaction, { msg_id: id, emoji: String(emoji || ACK_EMOJI) }), 15);
+      this.argv(this.ad.cmd_reaction, {
+        chat_id: String(chatId || ""), msg_id: id, emoji: em,
+      }), 15);
     if (rc !== 0) return { ok: false, error: redact(raw || `rc=${rc}`, 300) };
     if (json && json.ok === false) return { ok: false, error: redact(JSON.stringify(json), 300) };
     return {
@@ -1561,7 +1775,19 @@ export class Adapter {
   }
 
   async searchChats(q, limit = 20) {
-    if (!this.ad.cmd_chat_search) return { ok: false, items: [], error: "该平台不支持按群名搜索，请直接填 chat_id" };
+    if (!this.ad.cmd_chat_search) {
+      if (!this.ad.cmd_chats) {
+        return { ok: false, items: [], error: "该平台不支持按群名搜索，请直接填 chat_id" };
+      }
+      // 企微没有群搜索，但有「最近 7 天有消息的群」；在本地按名称过滤。
+      const all = await this.listChats(100, { all: true });
+      if (!all.ok) return all;
+      const needle = String(q || "").toLowerCase();
+      const items = all.items
+        .filter((c) => !needle || String(c.name || "").toLowerCase().includes(needle))
+        .slice(0, Math.max(1, Math.min(Number(limit) || 20, 100)));
+      return { ok: true, items, error: "" };
+    }
     const { rc, json, raw } = await this.run(this.argv(this.ad.cmd_chat_search, { q, limit: String(limit) }));
     if (rc !== 0 || !json) return { ok: false, items: [], error: redact(raw || `rc=${rc}`) };
     const chats = dig(json, this.ad.f_search_chats || this.ad.f_chats) || [];
@@ -1573,7 +1799,7 @@ export class Adapter {
       out.push({
         chat_id: String(cid),
         name: String(dig(c, this.ad.f_chat_name) || ""),
-        kind: mode.toLowerCase().includes("p2p") ? "p2p" : "group",
+        kind: chatKindOf(mode),
       });
     }
     return { ok: true, items: out, error: "" };
@@ -1674,7 +1900,11 @@ export class IM {
    * 命中回执：平台没有反应命令就返回 unsupported（不 spawn、不报错），
    * 适配层异常也只回错误字符串；调用方把它当尽力而为。
    */
-  async react(platform, msgId, emoji = ACK_EMOJI) {
+  async react(platform, a, b, c) {
+    // 兼容旧调用 react(platform, msgId, emoji)；新调用带 chatId 供钉钉使用。
+    const chatId = c === undefined ? "" : String(a || "");
+    const msgId = c === undefined ? a : b;
+    const emoji = c === undefined ? (b || "") : (c || "");
     let adapter;
     try {
       adapter = this.adapter(platform);
@@ -1685,7 +1915,7 @@ export class IM {
       return { ok: false, unsupported: true, error: "reaction_unavailable" };
     }
     try {
-      return await adapter.react(msgId, emoji);
+      return await adapter.react(chatId, msgId, emoji);
     } catch (e) {
       return { ok: false, error: `${e?.name || "Error"}: ${e?.message || e}` };
     }

@@ -229,7 +229,7 @@ test("an incomplete interval read records a gap and does not replay the backlog"
   assert.equal(chat.gap.source, "backlog");
   assert.equal(chat.gap.from, since);
   assert.ok(chat.gap.at > 0);
-  assert.ok(chat.poll_since >= chat.gap.at - 1, "不完整就把游标推到 now，不回放");
+  assert.equal(chat.poll_since, since, "不完整不把游标推到 now；下一轮从缺口边界重试");
 });
 
 test("slow lane reconciles one interval read and delivers what the stream missed", async () => {
@@ -519,4 +519,38 @@ test("an incomplete interval read still guarantees @ through one at-me search", 
   assert.equal(r.woke, true);
   assert.equal(turns.wakes[0].opts.batch[0].msg_id, "a1");
   assert.equal(chat.gap.source, "backlog");
+});
+
+test("fast lane keeps one stream per platform and runtime.streams separate", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "im-stream-multi-"));
+  const state = new State(dir);
+  state.load();
+  state.data.config.poll.refresh_chatlist = false;
+  state.data.config.poll.cooldown_sec = 0;
+  state.data.config.platforms = ["feishu", "dingtalk"];
+  const feishu = new StreamAdapter();
+  const ding = new StreamAdapter();
+  ding.self = { ok: true, self_id: "user-1", self_ids: ["Dd_me", "user-1"], name: "我" };
+  const im = { adapter: (platform) => (platform === "dingtalk" ? ding : feishu) };
+  const poller = new Poller({ state, im, logger: { warn() {}, info() {}, error() {} } });
+  poller.turns = new FakeTurns();
+  watched(state, "feishu", "oc_fs", "p2p");
+  watched(state, "dingtalk", "cid_dm=", "p2p");
+  const t = nowSec() - 3;
+  feishu.streamResult = {
+    ok: true, complete: true,
+    items: [msg("f1", t, { chat_id: "oc_fs" })],
+  };
+  ding.streamResult = {
+    ok: true, complete: true,
+    items: [msg("d1", t, { chat_id: "cid_dm=", sender_id: "Dd_other" })],
+  };
+  const r = await poller.fastCycle();
+  assert.equal(feishu.streamCalls.length, 1);
+  assert.equal(ding.streamCalls.length, 1);
+  assert.equal(r.stream.length, 2);
+  assert.ok(state.data.runtime.streams.feishu.since > 0);
+  assert.ok(state.data.runtime.streams.dingtalk.since > 0);
+  assert.equal(state.data.runtime.stream.since, state.data.runtime.streams.feishu.since,
+    "飞书旧别名继续可用");
 });

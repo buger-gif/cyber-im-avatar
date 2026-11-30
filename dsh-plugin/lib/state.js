@@ -96,6 +96,8 @@ export function defaultState() {
       workspace: "", dsh_session: "", session_bound_at: 0, session_turns: 0,
       prompt_session: "", last_turn: { ok: null, reason: "", at: 0 },
       last_error: "", baseline_at: 0, full_baseline_at: 0, baseline_group_ids: [], last_sweep_at: 0,
+      // 分平台完整基线：飞书旧字段保留兼容，钉钉/企微各记各的，避免互相冒充。
+      baselines: {},
     },
     chats: {},
   };
@@ -402,6 +404,29 @@ export class State {
       base.desk.full_baseline_at = Math.max(0, Number(base.desk.full_baseline_at) || 0);
       base.desk.baseline_group_ids = Array.isArray(base.desk.baseline_group_ids)
         ? base.desk.baseline_group_ids.map(String).filter(Boolean).slice(0, 10000) : [];
+      const rawBaselines = base.desk.baselines && typeof base.desk.baselines === "object"
+        ? base.desk.baselines : {};
+      base.desk.baselines = {};
+      for (const p of SUPPORTED_PLATFORMS) {
+        const b = rawBaselines[p] && typeof rawBaselines[p] === "object" ? rawBaselines[p] : {};
+        base.desk.baselines[p] = {
+          at: Math.max(0, Number(b.at) || 0),
+          full_at: Math.max(0, Number(b.full_at) || 0),
+          group_ids: Array.isArray(b.group_ids)
+            ? b.group_ids.map(String).filter(Boolean).slice(0, 10000) : [],
+        };
+      }
+      // 存量只记过飞书基线：先把它认成飞书的，避免升级后重跑完整基线。
+      if (base.desk.baselines.feishu.at === 0 && base.desk.baseline_at > 0) {
+        base.desk.baselines.feishu.at = base.desk.baseline_at;
+      }
+      if (base.desk.baselines.feishu.full_at === 0 && base.desk.full_baseline_at > 0) {
+        base.desk.baselines.feishu.full_at = base.desk.full_baseline_at;
+      }
+      if (base.desk.baselines.feishu.group_ids.length === 0
+        && base.desk.baseline_group_ids.length) {
+        base.desk.baselines.feishu.group_ids = [...base.desk.baseline_group_ids];
+      }
       base.chats = {};
       // 存量已值守会话没有 send_mode：按旧全局值（未发布时）/新默认值补成显式值，
       // 保证换默认不会改变它们；未值守会话留空，首次加入值守时再取当时默认。

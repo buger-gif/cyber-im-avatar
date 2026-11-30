@@ -383,8 +383,10 @@ class FakeIM {
     this.result = result;
     this.calls = [];
   }
-  async react(platform, msgId, emoji) {
-    this.calls.push({ platform, msgId, emoji, followups: this.followups ?? 0 });
+  async react(platform, chatId, msgId, emoji) {
+    this.calls.push({
+      platform, chatId, msgId, emoji: emoji || "Get", followups: this.followups ?? 0,
+    });
     return this.result;
   }
 }

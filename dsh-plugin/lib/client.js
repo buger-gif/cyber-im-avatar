@@ -1414,7 +1414,9 @@ window.__ModuleLoader__.load({
           return r;
         }
         if (ws) rememberWs(ws);
-        var base = "已加入值守" + (kind === "group" ? "（只盯 @我）" : "") +
+        var modeLabel = kind !== "group" ? ""
+          : (r.notice || (r.chat && r.chat.wake_mode === "all") ? "（全部消息）" : "（只盯 @我）");
+        var base = "已加入值守" + modeLabel +
           " · 工作区 " + (ws ? wsTitle(ws) : "跟随 DSH 默认");
         // 加入即开会话：成功就明说，失败也别让用户以为在盯了。
         if (r.open && r.open.ok) say(base + " · 会话已开");
@@ -3620,8 +3622,8 @@ window.__ModuleLoader__.load({
           h("span", { class: "ims-grow" }),
           h("span", { class: "ims-tag", style: "color:" + (d.enabled ? "var(--ok)" : "var(--fg3)"),
             text: d.enabled ? "自动分诊开" : "自动分诊关" })),
-        h("div", { class: "ims-hint", text: "新群判一次；之后只在新的个人 @ 时再判。飞书直接拉 @我，" +
-          "钉钉逐新群回退，企微没有 mentions。群成员超过 10 人或人数未知，自动只能不盯；手动可开。" +
+        h("div", { class: "ims-hint", text: "新群判一次；之后只在新的个人 @ 时再判。飞书 / 钉钉直接拉 @我，" +
+          "企微没有 mentions，无法做个人 @ 清查。群成员超过 10 人或人数未知，自动只能不盯；手动可开。" +
           "连续多日没有新命中会自动退役（天数在设置里调）；保活轮判断任务完成后先进 2 天观察，" +
           "有新活自动取消；退役群的新个人 @ 仍会重新分诊，私聊需手动重新加入。" }),
         h("div", { class: "ims-kv" },
@@ -3711,8 +3713,7 @@ window.__ModuleLoader__.load({
           h("span", { class: "ims-grow" }),
           h("span", { class: "ims-hint", text: "留空 = 不发" })),
         h("div", { class: "ims-hint", text: "在飞书私聊 / 群里 @ 自己并带上关键词，就在当前会话" +
-          "加入值守并开一场会话；飞书每分钟用一条跨会话搜索发现未值守的会话（只取一页，" +
-          "约 1440 次/天），企微 / 钉钉只认已值守会话里到达的指令。" }),
+          "加入值守并开一场会话；飞书 / 钉钉每分钟用一条跨会话搜索发现未值守会话里的启动指令，企微只认已值守会话里到达的指令。" }),
         h("div", { class: "ims-hint", text: "回执只在真正拉起新值班时发一条（群聊 / 私聊都发），" +
           "已有值班、会话被屏蔽或启动失败都不发；发送失败只记在面板，不影响值班。" }),
         h("div", { class: "ims-hint", text: "同一会话同一时间只允许一个值班：已有值班时只记冲突，" +
@@ -3720,18 +3721,27 @@ window.__ModuleLoader__.load({
         scanHint(),
         streamHint());
       function streamHint() {
-        var st = (S.status && S.status.poll && S.status.poll.stream) || null;
-        if (!st || !st.supported) {
+        var streams = (S.status && S.status.poll && S.status.poll.streams) || {};
+        var labels = { feishu: "飞书", dingtalk: "钉钉", wecom: "企微" };
+        var enabled = Object.keys(streams).filter(function (p) {
+          return streams[p] && streams[p].supported;
+        });
+        if (!enabled.length) {
           return h("div", { class: "ims-hint", text: "账号消息流：该平台不支持，保持逐会话读。" });
         }
-        if (!st.at) return h("div", { class: "ims-hint", text: "账号消息流：还没跑过（宿主启动后第一轮开始）。" });
         var win = Math.round(((S.status.poll && S.status.poll.trigger_window_sec) || 600) / 60);
-        var line = st.ok === false
-          ? "账号消息流失败，已降级为逐会话读：" + (st.error || "")
-          : "账号消息流：读 " + (st.scanned || 0) + " 条 · 命中 " + (st.matched || 0) + " 条 · 只处理最近 " +
-            win + " 分钟" + (st.truncated_at ? " · 曾截断（@ 已单独兜底）" : "");
-        return h("div", { class: "ims-hint" + (st.ok === false ? " ims-err" : ""),
-          text: line + " · " + fmtTime(st.at) });
+        return h("div", null, enabled.map(function (p) {
+          var st = streams[p];
+          if (!st.at) return h("div", { class: "ims-hint",
+            text: "账号消息流（" + (labels[p] || p) + "）：还没跑过（宿主启动后第一轮开始）。" });
+          var line = st.ok === false
+            ? "账号消息流（" + (labels[p] || p) + "）失败，已降级为逐会话读：" + (st.error || "")
+            : "账号消息流（" + (labels[p] || p) + "）：读 " + (st.scanned || 0) + " 条 · 命中 " +
+              (st.matched || 0) + " 条 · 只处理最近 " + win + " 分钟" +
+              (st.truncated_at ? " · 曾截断（@ 已单独兜底）" : "");
+          return h("div", { class: "ims-hint" + (st.ok === false ? " ims-err" : ""),
+            text: line + " · " + fmtTime(st.at) });
+        }));
       }
       function scanHint() {
         var scan = (S.status && S.status.poll && S.status.poll.command_scan) || null;
@@ -3846,9 +3856,9 @@ window.__ModuleLoader__.load({
           h("span", { text: "命中回执" }),
           h("span", { class: "ims-tag",
             style: "color:" + ((cfg.dsh || {}).ack_reaction === false ? "var(--fg3)" : "var(--ok)"),
-            text: (cfg.dsh || {}).ack_reaction === false ? "关闭" : "Get 表情" })),
+            text: (cfg.dsh || {}).ack_reaction === false ? "关闭" : "表情回执" })),
         h("div", { class: "ims-rowline" },
-          h("span", { class: "ims-hint", text: "任务载荷送进 DSH 会话后，用 lark-cli 给本批 @ 你的消息点一个 Get 表情（表情回复，不是新消息）；只认群 @ 与私聊「只认 @」模式，仅飞书生效，需要 im:message.reactions:write_only 授权。" }),
+          h("span", { class: "ims-hint", text: "任务载荷送进 DSH 会话后，给本批 @ 你的消息点一个表情（表情回复，不是新消息）：飞书用 Get，钉钉用「收到」；只认群 @ 与私聊「只认 @」模式。飞书需要 im:message.reactions:write_only 授权，钉钉需要消息权限。" }),
           h("span", { class: "ims-grow" }),
           h("button", {
             class: "ims-btn", type: "button",

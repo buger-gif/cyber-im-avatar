@@ -357,10 +357,10 @@ export class Poller {
    * 快车道：只拉既有候选，不做发现。错误由慢车道每轮记一次，
    * 这里不写 runtime、不刷会话列表——每分钟一次的事不能碰这两样。
    */
-  /** 平台是否支持账号级消息流（目前只有飞书）。 */
+  /** 平台是否支持账号级消息流（飞书 / 钉钉；企微没有跨会话搜索）。 */
   streamable(chat) {
-    if (!chat || chat.platform !== "feishu") return false;
-    try { return !!this.im.adapter("feishu").supportsMessageStream; } catch { return false; }
+    if (!chat || !chat.platform) return false;
+    try { return !!this.im.adapter(chat.platform).supportsMessageStream; } catch { return false; }
   }
 
   /**
@@ -415,13 +415,24 @@ export class Poller {
         }
       }
       if (!this.stopped && streamTargets.length) {
-        stream = await this.streamTick(streamTargets);
-        if (stream?.ok) {
-          got += Number(stream.chats) || 0;
-          added += Number(stream.new) || 0;
-        } else if (stream?.skipped) {
-          skipped += 1;
+        const byPlatform = new Map();
+        for (const c of streamTargets) {
+          if (!byPlatform.has(c.platform)) byPlatform.set(c.platform, []);
+          byPlatform.get(c.platform).push(c);
         }
+        const results = [];
+        for (const [platform, list] of byPlatform) {
+          if (this.stopped) break;
+          const one = await this.streamTick(list, platform);
+          results.push({ platform, ...one });
+          if (one?.ok) {
+            got += Number(one.chats) || 0;
+            added += Number(one.new) || 0;
+          } else if (one?.skipped) {
+            skipped += 1;
+          }
+        }
+        stream = results.length === 1 ? results[0] : results;
       }
       this.fastAt = nowSec();
       this.lastFast = {
@@ -439,11 +450,21 @@ export class Poller {
    * 一次搜索覆盖所有值守会话。命中按会话分组写进待投集合，再各自唤醒。
    * 截断（has_more=true）时追加一次 `--is-at-me` 兜住 @；搜索失败降级为逐会话区间读。
    */
-  async streamTick(targets) {
+  async streamTick(targets, platform = targets[0]?.platform || "feishu") {
     const t0 = Date.now();
-    const adapter = this.im.adapter("feishu");
+    const adapter = this.im.adapter(platform);
     const runtime = this.state.data.runtime || (this.state.data.runtime = {});
-    const prev = runtime.stream && typeof runtime.stream === "object" ? runtime.stream : {};
+    if (!runtime.streams || typeof runtime.streams !== "object") runtime.streams = {};
+    let prev = runtime.streams[platform];
+    // 飞书旧 state 只有 runtime.stream：第一次迁移时认成飞书的游标。
+    if (!prev && platform === "feishu" && runtime.stream && typeof runtime.stream === "object") {
+      prev = runtime.stream;
+    }
+    if (!prev || typeof prev !== "object") prev = {};
+    const put = (value) => {
+      runtime.streams[platform] = value;
+      if (platform === "feishu") runtime.stream = value;
+    };
     const now = nowSec();
     const sinceRaw = Number(prev.since) || 0;
     const since = sinceRaw > now ? now - TRIGGER_WINDOW_SEC : sinceRaw;
@@ -476,8 +497,8 @@ export class Poller {
     if (r.ok) r = { ok: true, items: collected, complete };
     if (!r.ok) {
       const error = String(r.error || "stream failed").slice(0, 200);
-      runtime.stream = { ...prev, at: now, ok: false, error, scanned: 0, matched: 0 };
-      this.logError("feishu", null, "stream: " + error);
+      put({ ...prev, at: now, ok: false, error, scanned: 0, matched: 0 });
+      this.logError(platform, null, "stream: " + error);
       // 降级：这一轮逐会话区间读补一次，宁可一次尖峰也不静默。
       let fallback = 0;
       for (const chat of targets) {
@@ -521,15 +542,15 @@ export class Poller {
       await this.maybeWake(chat);
     }
     const maxTs = Math.min(now, r.items.reduce((n, m) => Math.max(n, Number(m.ts_epoch) || 0), 0));
-    runtime.stream = {
+    put({
       since: maxTs > 0 ? Math.max(maxTs, start) : Math.max(Number(prev.since) || 0, now - STREAM_LOOKBACK_SEC),
       at: now, ok: true, error: "", scanned: r.items.length, matched,
       truncated_at: (r.complete === false || capped) ? now : (Number(prev.truncated_at) || 0),
       // 对账计数由 finishChat 写在本轮里，这里不能覆盖掉。
-      missed: Number(runtime.stream?.missed) || Number(prev.missed) || 0,
-    };
+      missed: Number(runtime.streams?.[platform]?.missed) || Number(prev.missed) || 0,
+    });
     this.state.save();
-    if (r.complete === false) await this.streamOverflow(targets, start, now);
+    if (r.complete === false) await this.streamOverflow(targets, start, now, platform);
     return {
       ok: true, scanned: r.items.length, matched, chats, new: added,
       complete: r.complete, ms: Date.now() - t0,
@@ -537,11 +558,13 @@ export class Poller {
   }
 
   /** 流被截断时只保证 @：一次跨会话 @我 搜索，其余靠慢车道对账。 */
-  async streamOverflow(targets, start, end) {
-    const adapter = this.im.adapter("feishu");
+  async streamOverflow(targets, start, end, platform = targets[0]?.platform || "feishu") {
+    const adapter = this.im.adapter(platform);
     const ids = targets.map((c) => c.chat_id);
     const chunks = [];
-    for (let i = 0; i < ids.length; i += STREAM_MAX_IDS) chunks.push(ids.slice(i, i + STREAM_MAX_IDS));
+    // 钉钉 +at-me 一次跨全部会话即可，不按会话拆成几十次调用。
+    if (platform === "dingtalk") chunks.push([]);
+    else for (let i = 0; i < ids.length; i += STREAM_MAX_IDS) chunks.push(ids.slice(i, i + STREAM_MAX_IDS));
     const items = [];
     for (const chunk of chunks) {
       let r;
@@ -553,24 +576,26 @@ export class Poller {
         r = { ok: false, error: `${e?.name || "Error"}: ${e?.message || e}` };
       }
       if (!r?.ok) {
-        this.logError("feishu", null, "stream overflow at-me: " + String(r?.error || "failed").slice(0, 160));
+        this.logError(platform, null, "stream overflow at-me: " + String(r?.error || "failed").slice(0, 160));
         break; // 已拿到的分片照常补投，剩下的靠慢车道对账
       }
       items.push(...r.items);
     }
-    const selfIds = this.selfIds("feishu");
-    const names = this.selfNames("feishu");
+    const selfIds = this.selfIds(platform);
+    const names = this.selfNames(platform);
+    const allowed = new Set(ids.map(String));
     const byChat = new Map();
     for (const m of items) {
-      if (!isMention(m, selfIds, names)) continue;
-      const chat = this.state.getChat("feishu", m.chat_id);
+      if (!isMention(m, selfIds, names) && !m.server_at_me) continue;
+      if (allowed.size && !allowed.has(String(m.chat_id))) continue;
+      const chat = this.state.getChat(platform, m.chat_id);
       if (!chat || chat.blocked || !chat.watching) continue;
       if (!byChat.has(m.chat_id)) byChat.set(m.chat_id, []);
       byChat.get(m.chat_id).push(m);
     }
     let n = 0;
     for (const [chatId, items] of byChat) {
-      const chat = this.state.getChat("feishu", chatId);
+      const chat = this.state.getChat(platform, chatId);
       const res = await this.finishChat(chat, items, { source: "overflow" });
       if (res.fetched) n += 1;
     }
@@ -716,35 +741,55 @@ export class Poller {
     }
   }
 
+  deskBaseline(platform) {
+    const desk = this.state.data.desk || (this.state.data.desk = {});
+    if (!desk.baselines || typeof desk.baselines !== "object") desk.baselines = {};
+    let b = desk.baselines[platform];
+    if (!b || typeof b !== "object") {
+      b = { at: 0, full_at: 0, group_ids: [] };
+      desk.baselines[platform] = b;
+    }
+    b.at = Math.max(0, Number(b.at) || 0);
+    b.full_at = Math.max(0, Number(b.full_at) || 0);
+    b.group_ids = Array.isArray(b.group_ids)
+      ? b.group_ids.map(String).filter(Boolean).slice(0, 10000) : [];
+    // 飞书旧字段是唯一的历史来源；新平台不借用。
+    if (platform === "feishu") {
+      if (!b.at && Number(desk.baseline_at) > 0) b.at = Number(desk.baseline_at);
+      if (!b.full_at && Number(desk.full_baseline_at) > 0) b.full_at = Number(desk.full_baseline_at);
+      if (!b.group_ids.length && Array.isArray(desk.baseline_group_ids)) {
+        b.group_ids = desk.baseline_group_ids.map(String).filter(Boolean).slice(0, 10000);
+      }
+    }
+    return b;
+  }
+
   async refreshChatlist(platforms) {
     // 飞书 +chat-list 的 --page-size 实测上限 100；配置允许 200 只是面板口径。
     const limit = Math.max(20, Math.min(Number(this.cfg.poll?.dm_recent) || 20, 100));
     const desk = this.state.data.desk || (this.state.data.desk = {});
     const baselineBefore = Number(desk.baseline_at) || 0;
     const fullBefore = Number(desk.full_baseline_at) || 0;
-    // 首轮，或从 0.18.0 只拉了第一页升上来：先把全部已有群登记成存量。
-    const needFull = !baselineBefore || !fullBefore;
-    const baselineIds = new Set(Array.isArray(desk.baseline_group_ids) ? desk.baseline_group_ids : []);
     let anyOk = false;
-    let fullFailed = false;
     let queued = 0;
-    let fullIds = null;
+    const fullByPlatform = {};
     for (const p of platforms) {
-      if (needFull && p === "feishu") {
-        // 完整基线只取群，不把 3k+ p2p 灌进 state；结果只用于 baseline_group_ids。
+      const b = this.deskBaseline(p);
+      const needFull = !b.at || !b.full_at || b.group_ids.length === 0;
+      const baselineIds = new Set(b.group_ids);
+      if (needFull) {
+        // 完整基线只取群，不把 3k+ p2p 灌进 state；结果只用于 baseline group IDs。
         try {
           const all = await this.im.adapter(p).listChats(100, { all: true });
           if (all.ok) {
-            fullIds = [...new Set(all.items
+            fullByPlatform[p] = [...new Set(all.items
               .filter((c) => c.kind === "group")
               .map((c) => String(c.chat_id || ""))
               .filter(Boolean))];
           } else {
-            fullFailed = true;
             if (all.error) this.logError(p, null, "chat-list full: " + String(all.error).slice(0, 200));
           }
         } catch (e) {
-          fullFailed = true;
           this.logError(p, null, `chat-list full ${e?.name || "Error"}: ${e?.message || e}`);
         }
       }
@@ -769,11 +814,11 @@ export class Poller {
         // 不在 state 里的完整基线圈：日常刷新不再建行，直接跳过。
         if (oldBaseline && !needFull) continue;
         const chat = this.state.ensureChat(p, c.chat_id, { name: c.name, kind: c.kind });
-        if (needFull || !baselineBefore || !this.cfg.duty?.enabled) continue;
+        if (needFull || !b.at || !this.cfg.duty?.enabled) continue;
         if (chat.kind !== "group" || chat.blocked || chat.watching) continue;
         if (chat.duty?.state && chat.duty.state !== "none") continue;
         if (oldBaseline) continue;
-        if (existed && Number(chat.added_at) <= baselineBefore) continue;
+        if (existed && Number(chat.added_at) <= b.at) continue;
         if (!existed || chat.duty?.state === "none") {
           duty.newEvent(chat, "added");
           queued += 1;
@@ -782,14 +827,20 @@ export class Poller {
     }
     let fullSet = false;
     let cleared = 0;
-    if (anyOk && needFull && !fullFailed) {
-      const now = nowSec();
-      if (!baselineBefore) desk.baseline_at = now;
-      desk.full_baseline_at = now;
-      if (fullIds) desk.baseline_group_ids = fullIds.slice(0, 10000);
+    const now = nowSec();
+    for (const [p, ids] of Object.entries(fullByPlatform)) {
+      const b = this.deskBaseline(p);
+      if (!b.at) b.at = now;
+      b.full_at = now;
+      b.group_ids = ids.slice(0, 10000);
+      if (p === "feishu") {
+        if (!baselineBefore) desk.baseline_at = now;
+        desk.full_baseline_at = now;
+        desk.baseline_group_ids = [...b.group_ids];
+      }
       fullSet = true;
       // 升级清理：0.18.0 把第一页之后的旧群排成了 added 事件；完整登记后这些不是新群。
-      if (baselineBefore && !fullBefore) {
+      if (p === "feishu" && baselineBefore && !fullBefore) {
         for (const c of this.state.listChats()) {
           if (!["queued", "triaging"].includes(c.duty?.state) || c.duty?.trigger !== "added") continue;
           c.duty.state = "none";
@@ -802,12 +853,15 @@ export class Poller {
           cleared += 1;
         }
       }
+    }
+    if (fullSet) {
       this.logger.info?.(`[im-standin] duty full baseline at ${now}` +
-        (fullIds ? `; ${fullIds.length} groups in snapshot` : "") +
+        `; platforms ${Object.keys(fullByPlatform).join(",")}` +
         (cleared ? `; cleared ${cleared} queued added event(s)` : ""));
     }
-    if (queued || fullSet) this.state.save();
+    if (queued || fullSet || anyOk) this.state.save();
   }
+
   candidates(platforms = this.cfg.platforms || []) {
     const out = [];
     for (const c of this.state.listChats()) {
@@ -913,12 +967,14 @@ export class Poller {
       const epochs = messages.map((m) => Number(m.ts_epoch) || 0).filter((x) => x > 0);
       const newest = epochs.length ? Math.min(Math.max(...epochs), now) : 0;
       if (r.complete === false) {
-        // 窗口里没读全：把读不到的一段记成缺口，游标推到 now，不做无边界回放。
+        // 窗口里没读全：把读不到的一段记成缺口。游标停在已读到的最旧一条，
+        // 不跳到 now——下一轮从缺口边界重试；触发窗仍会夹住更早的历史。
+        const oldest = epochs.length ? Math.min(...epochs) : 0;
         chat.gap = {
           at: now, from: chat.poll_since,
-          to: epochs.length ? Math.min(...epochs) : now, source: "backlog",
+          to: oldest || now, source: "backlog",
         };
-        chat.poll_since = now;
+        if (oldest > 0) chat.poll_since = Math.max(1, oldest);
       } else {
         chat.poll_since = Math.max(newest, now - 10);
       }
@@ -1001,8 +1057,10 @@ export class Poller {
     // 对账补回来的消息：流没见过的，记一笔健康度（spec 0065）。
     if (source === "verify" && result.newIds.size) {
       const rt = this.state.data.runtime || (this.state.data.runtime = {});
-      rt.stream = rt.stream || {};
-      rt.stream.missed = (Number(rt.stream.missed) || 0) + result.newIds.size;
+      rt.streams = rt.streams || {};
+      const st = rt.streams[platform] || (rt.streams[platform] = {});
+      st.missed = (Number(st.missed) || 0) + result.newIds.size;
+      if (platform === "feishu") rt.stream = { ...(rt.stream || {}), ...st };
     }
     this.state.save();
     const handled = handleCommands && advance
@@ -1507,22 +1565,22 @@ export class Poller {
     const cfg = this.cfg.command || {};
     if (!commandEnabled(cfg)) return false;
     if (!this.turns?.hostReady?.()) return false;
-    if (!(this.cfg.platforms || []).includes("feishu")) return false;
-    let adapter;
-    const now = nowSec();
-    try {
-      adapter = this.im.adapter("feishu");
-    } catch {
-      adapter = null;
+    const candidates = [];
+    for (const platform of (this.cfg.platforms || [])) {
+      try {
+        const adapter = this.im.adapter(platform);
+        if (adapter?.supportsSelfMentions) candidates.push({ platform, adapter });
+      } catch { /* 平台不可用就跳过 */ }
     }
-    if (!adapter?.supportsSelfMentions) {
-      this.commandScanAt = now;
+    if (!candidates.length) {
+      this.commandScanAt = nowSec();
       this.lastCommandScan = {
-        ...this.lastCommandScan, at: now, ok: false,
-        error: adapter ? "self_mentions_unavailable" : "adapter_unavailable",
+        ...this.lastCommandScan, at: this.commandScanAt, ok: false,
+        error: "self_mentions_unavailable",
       };
       return false;
     }
+    const now = nowSec();
     if (!force && this.commandScanAt && now - this.commandScanAt < COMMAND_SCAN_SEC) return false;
     this.commandScanAt = now;
     const keyword = normalizeKeyword(cfg.start_keyword);
@@ -1532,50 +1590,56 @@ export class Poller {
     let started = 0;
     let failed = 0;
     let error = "";
+    const seen = new Set();
+    const jobs = [];
     try {
-      let ident = this.identity.feishu;
-      if (!ident?.ok || !ident.self_id) ident = await this.whoami("feishu");
-      if (!ident?.ok || !ident.self_id) {
-        error = "identity_unavailable";
-      } else {
-        const selfIds = this.selfIds("feishu");
+      for (const { platform, adapter } of candidates) {
+        let ident = this.identity[platform];
+        if (!ident?.ok || !ident.self_id) ident = await this.whoami(platform);
+        if (!ident?.ok || !ident.self_id) {
+          if (!error) error = "identity_unavailable";
+          continue;
+        }
+        const selfIds = this.selfIds(platform);
         const r = await adapter.searchSelfMentions({
           selfId: ident.self_id,
           start: new Date((now - COMMAND_SCAN_LOOKBACK_SEC) * 1000),
           end: new Date(now * 1000),
         });
         if (!r.ok) {
-          error = String(r.error || "search_failed").slice(0, 200);
-        } else {
-          scanned = r.items.length;
-          const names = this.selfNames("feishu");
-          const seen = new Set();
-          const jobs = [];
-          for (const m of r.items.slice().sort((a, b) =>
-            (Number(b.ts_epoch) || 0) - (Number(a.ts_epoch) || 0))) {
-            if (!m?.chat_id || !m.msg_id || seen.has(m.msg_id)) continue;
-            seen.add(m.msg_id);
-            if (!isStartCommand(m, { selfId: ident.self_id, selfIds, selfNames: names, keyword })) continue;
-            let kind = m.chat_type === "group" ? "group"
-              : (m.chat_type === "p2p" ? "p2p" : "");
-            if (!kind) {
-              const known = this.state.getChat("feishu", m.chat_id);
-              kind = known?.kind === "group" ? "group" : (known?.kind === "p2p" ? "p2p" : "");
-            }
-            if (!kind) continue;
-            const chat = this.state.ensureChat("feishu", m.chat_id, {
-              name: m.chat_name || "", kind,
-            });
-            if (chat.blocked) continue;
-            jobs.push({ chat, m });
-          }
-          matched = jobs.length;
-          for (const { chat, m } of jobs.slice(0, 20)) {
-            const res = await this.startDutyFromCommand(chat, m, { source: "scan", keyword });
-            if (res?.result === "started") started += 1;
-            if (res?.result === "failed") failed += 1;
-          }
+          if (!error) error = String(r.error || "search_failed").slice(0, 200);
+          continue;
         }
+        scanned += r.items.length;
+        const names = this.selfNames(platform);
+        for (const m of r.items.slice().sort((a, b) =>
+          (Number(b.ts_epoch) || 0) - (Number(a.ts_epoch) || 0))) {
+          const key = `${platform}:${m?.msg_id || ""}`;
+          if (!m?.chat_id || !m.msg_id || seen.has(key)) continue;
+          seen.add(key);
+          if (!isStartCommand(m, {
+            selfId: ident.self_id, selfIds, selfNames: names, keyword,
+          })) continue;
+          const type = String(m.chat_type || "").toLowerCase();
+          let kind = /group/.test(type) ? "group"
+            : (/p2p|direct|single/.test(type) ? "p2p" : "");
+          if (!kind) {
+            const known = this.state.getChat(platform, m.chat_id);
+            kind = known?.kind === "group" ? "group" : (known?.kind === "p2p" ? "p2p" : "");
+          }
+          if (!kind) continue;
+          const chat = this.state.ensureChat(platform, m.chat_id, {
+            name: m.chat_name || "", kind,
+          });
+          if (chat.blocked) continue;
+          jobs.push({ chat, m });
+        }
+      }
+      matched = jobs.length;
+      for (const { chat, m } of jobs.slice(0, 20)) {
+        const res = await this.startDutyFromCommand(chat, m, { source: "scan", keyword });
+        if (res?.result === "started") started += 1;
+        if (res?.result === "failed") failed += 1;
       }
     } catch (e) {
       error = String(e?.message || e?.name || e).slice(0, 200);
@@ -1643,11 +1707,25 @@ export class Poller {
     return out;
   }
 
+  /** 每个平台的账号流状态；runtime.stream 继续作为飞书旧别名。 */
+  streamInfo() {
+    const rt = this.state.data.runtime || {};
+    const streams = rt.streams && typeof rt.streams === "object" ? rt.streams : {};
+    const out = {};
+    for (const platform of SUPPORTED_PLATFORMS) {
+      const prev = streams[platform]
+        || (platform === "feishu" && rt.stream && typeof rt.stream === "object" ? rt.stream : {});
+      out[platform] = { ...prev, supported: this.streamable({ platform }) };
+    }
+    return out;
+  }
+
   pollInfo() {
     const p = this.cfg.poll || {};
     const rows = this.state.listChats();
     let targets = [];
     try { targets = this.candidates(this.cfg.platforms || []); } catch { targets = []; }
+    const streams = this.streamInfo();
     return {
       interval_min: Number(p.interval_min) || 10,
       interval_sec: this.intervalSec,
@@ -1671,11 +1749,9 @@ export class Poller {
       command_scan: { ...this.lastCommandScan },
       // 触发时间窗：面板显示「只处理最近 N 分钟」，与 process 的硬边界同源。
       trigger_window_sec: TRIGGER_WINDOW_SEC,
-      // 账号级消息流（spec 0065）：面板用它显示「一条流覆盖多少会话」与截断/失败。
-      stream: {
-        ...(this.state.data.runtime?.stream || {}),
-        supported: this.streamable({ platform: "feishu" }),
-      },
+      // 账号级消息流（spec 0065）：stream 是飞书旧别名，streams 供多平台面板。
+      stream: streams.feishu,
+      streams,
     };
   }
 
@@ -1696,6 +1772,8 @@ export class Poller {
         enabled,
         cli: this.im.cliPath(p),
         logged_in: enabled && !!ident.ok, self_id: ident.self_id || null,
+        self_ids: Array.isArray(ident.self_ids) ? ident.self_ids : [],
+        open_id: ident.open_id || "",
         self_name: ident.name || null, detail: ident.detail || "",
         identity_paused: enabled && !(ident.ok && ident.self_id),
         chats: rows.length, watched: watched.length, service: watched.length,
@@ -2017,14 +2095,16 @@ export class Poller {
     const desk = this.state.data.desk || {};
     const every = Number(cfg.sweep_min) || 0;
     if (!cfg.enabled || every <= 0) return false;
-    if (!desk.baseline_at) return false;
+    const feishuBaseline = Number(desk.baseline_at) || Number(this.deskBaseline("feishu").at) || 0;
+    const anyBaseline = feishuBaseline || Number(this.deskBaseline("dingtalk").at) || 0;
+    if (!anyBaseline) return false;
     const last = Number(desk.last_sweep_at) || 0;
     if (last && nowSec() - last < every * 60) return false;
     desk.last_sweep_at = nowSec();
     this.state.save();
     const lookback = Math.max(1, Number(cfg.sweep_lookback_hours) || 24);
     const floor = nowSec() - lookback * 3600;
-    const baseline = Number(desk.baseline_at) || 0;
+    const baseline = feishuBaseline;
     let scanned = 0;
     let queued = 0;
     let error = "";
@@ -2072,38 +2152,43 @@ export class Poller {
         }
       }
       if (platforms.includes("dingtalk")) {
-        // 钉钉没有跨群 @我 搜索：退回逐新群；成员数未知，后续自动只能 ignore。
-        for (const chat of this.state.listChats()) {
-          if (chat.platform !== "dingtalk" || chat.kind !== "group" || chat.blocked || chat.watching) continue;
-          const dstate = chat.duty?.state || "none";
-          if ((!baseline || Number(chat.added_at) <= baseline) && dstate !== "retired") continue;
-          if (!["none", "ignore", "failed", "retired"].includes(dstate)) continue;
-          let r;
-          try {
-            r = await this.im.adapter("dingtalk").fetchMessages(chat.chat_id, { limit: 10 });
-          } catch { continue; }
-          if (!r.ok) continue;
-          await this.whoami("dingtalk");
-          const selfIds = this.selfIds("dingtalk");
-          const names = this.selfNames("dingtalk");
-          let newest = 0;
-          for (const m of r.messages) {
-            scanned += 1;
-            const ts = Number(m.ts_epoch) || 0;
-            if (!isMention(m, selfIds, names) || ts < floor) continue;
-            if (ts <= (Number(chat.duty?.sweep_epoch) || 0)) continue;
-            // 同上：手动停盯时刻之前的 @ 不重复分诊。
-            const dismissed = Number(chat.duty?.decided_at) || 0;
-            if (chat.duty?.state === "ignore" && chat.duty?.by === "user"
-              && dismissed > 0 && ts <= dismissed) continue;
-            newest = Math.max(newest, ts);
-          }
-          if (newest) {
-            duty.newEvent(chat, "sweep");
-            chat.duty.last_hit_at = Math.max(Number(chat.duty.last_hit_at) || 0,
-              Math.min(newest, nowSec()));
-            chat.duty.sweep_epoch = Math.max(Number(chat.duty.sweep_epoch) || 0, newest);
-            queued += 1;
+        const adapter = this.im.adapter("dingtalk");
+        if (adapter.supportsAtMe) {
+          const r = await adapter.searchAtMe({ start: new Date(floor * 1000), end: new Date() });
+          if (!r.ok) {
+            if (!error) error = String(r.error || "at_me_failed").slice(0, 200);
+          } else {
+            await this.whoami("dingtalk");
+            const names = this.selfNames("dingtalk");
+            const selfIds = this.selfIds("dingtalk");
+            const dtBaseline = this.deskBaseline("dingtalk").at || baseline;
+            const byChat = new Map();
+            for (const m of r.items) {
+              scanned += 1;
+              // 钉钉 +at-me 已在服务端过滤；没有 mentions 字段时以 server_at_me 为准。
+              if (!isMention(m, selfIds, names) && !m.server_at_me) continue;
+              if ((Number(m.ts_epoch) || 0) < floor) continue;
+              const chat = this.state.getChat("dingtalk", m.chat_id);
+              if (!chat || chat.kind !== "group") continue;
+              const dstate = chat.duty?.state || "none";
+              if ((!dtBaseline || Number(chat.added_at) <= dtBaseline) && dstate !== "retired") continue;
+              if (chat.blocked || chat.watching) continue;
+              if (!["none", "ignore", "failed", "retired"].includes(dstate)) continue;
+              if ((Number(m.ts_epoch) || 0) <= (Number(chat.duty?.sweep_epoch) || 0)) continue;
+              const dismissed = Number(chat.duty?.decided_at) || 0;
+              if (chat.duty?.state === "ignore" && chat.duty?.by === "user"
+                && dismissed > 0 && (Number(m.ts_epoch) || 0) <= dismissed) continue;
+              if (!byChat.has(m.chat_id)) byChat.set(m.chat_id, { chat, newest: 0 });
+              byChat.get(m.chat_id).newest = Math.max(byChat.get(m.chat_id).newest,
+                Number(m.ts_epoch) || 0);
+            }
+            for (const { chat, newest } of byChat.values()) {
+              duty.newEvent(chat, "sweep");
+              chat.duty.last_hit_at = Math.max(Number(chat.duty.last_hit_at) || 0,
+                Math.min(newest, nowSec()));
+              chat.duty.sweep_epoch = Math.max(Number(chat.duty.sweep_epoch) || 0, newest);
+              queued += 1;
+            }
           }
         }
       }
@@ -2169,6 +2254,14 @@ export class Poller {
         last_error: String(desk.last_error || ""),
         baseline_at: Number(desk.baseline_at) || 0,
         full_baseline_at: Number(desk.full_baseline_at) || 0,
+        baselines: Object.fromEntries(SUPPORTED_PLATFORMS.map((p) => {
+          const b = desk.baselines?.[p] || {};
+          return [p, {
+            baseline_at: Number(b.at) || 0,
+            full_baseline_at: Number(b.full_at) || 0,
+            groups: Array.isArray(b.group_ids) ? b.group_ids.length : 0,
+          }];
+        })),
         last_sweep_at: Number(desk.last_sweep_at) || 0,
       },
       last_sweep: this.lastSweep,

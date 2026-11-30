@@ -1123,6 +1123,7 @@ test("a start command supersedes a triage probe instead of being overwritten", a
 
 test("the command scan discovers self-@ start commands in unwatched p2p and group chats", async () => {
   const { state, poller, adapter, turns } = setup();
+  state.data.config.platforms = ["feishu"];
   const mention = { id: { open_id: "ou_me" } };
   adapter.selfMentions = [{
     msg_id: "s1", chat_id: "oc_scan_dm", chat_type: "p2p",
@@ -1174,7 +1175,8 @@ test("the command scan discovers self-@ start commands in unwatched p2p and grou
 });
 
 test("the command scan runs at most once a minute unless forced", async () => {
-  const { poller, adapter } = setup();
+  const { state, poller, adapter } = setup();
+  state.data.config.platforms = ["feishu"];
   adapter.selfMentions = [];
   poller.commandScanAt = Date.now() / 1000 - 30;
   assert.equal(await poller.maybeCommandScan(), false);
@@ -1370,7 +1372,8 @@ test("a new personal message stamps duty.last_hit_at; group chatter does not", a
   dm.last_epoch = 1000;
   adapter.messages = [msg("m1", now)];
   await poller.pollChat("feishu", "oc_dm_hit", { force: true });
-  assert.equal(dm.duty.last_hit_at, now);
+  // now 在 poll 前取，poll 内 nowSec 可能多走 1ms；只要求不早于取的时刻。
+  assert.ok(dm.duty.last_hit_at >= now);
 
   const group = state.ensureChat("feishu", "oc_group_hit", { name: "群", kind: "group" });
   group.watching = true;
@@ -1534,6 +1537,27 @@ test("feishu sweep uses one at-me search and ignores existing groups/@all", asyn
   assert.equal(fresh.duty.state, "queued");
   assert.equal(fresh.duty.trigger, "sweep");
   assert.equal(old.duty.state, "none");
+});
+
+test("dingtalk sweep uses one at-me search and trusts the server filter", async () => {
+  const { state, poller, adapter } = setup();
+  const now = Date.now() / 1000;
+  state.data.config.platforms = ["dingtalk"];
+  state.data.config.duty.enabled = true;
+  state.data.config.duty.sweep_min = 10;
+  state.data.desk.baseline_at = now - 1000;
+  state.data.desk.last_sweep_at = 0;
+  const chat = state.ensureChat("dingtalk", "cid_g=", { name: "钉钉群", kind: "group" });
+  chat.added_at = now - 50;
+  adapter.atMe = [{
+    msg_id: "m_dt", sender_id: "Dd_x", sender_name: "同事", content: "求排期",
+    ts_epoch: now - 5, mentions: [], chat_id: "cid_g=", chat_name: "钉钉群",
+    server_at_me: true,
+  }];
+  await poller.maybeSweep();
+  assert.equal(chat.duty.state, "queued");
+  assert.equal(chat.duty.trigger, "sweep");
+  assert.equal(adapter.atMeCalls, 1);
 });
 
 test("sweep skips @s older than a manual stop but still queues newer ones", async () => {
@@ -1720,6 +1744,28 @@ test("0.18.0 upgrade full baseline clears queued added events but keeps sweep/ma
   assert.equal(state.getChat("feishu", "oc_new").duty.trigger, "added");
 });
 
+
+test("dingtalk baseline does not borrow feishu's full baseline", async () => {
+  const { state, poller, adapter } = setup();
+  const now = Date.now() / 1000;
+  state.data.desk.baseline_at = now - 100;
+  state.data.desk.full_baseline_at = now - 100;
+  state.data.desk.baseline_group_ids = ["oc_old"];
+  state.data.desk.baselines = {
+    feishu: { at: now - 100, full_at: now - 100, group_ids: ["oc_old"] },
+  };
+  adapter.chats = [{ chat_id: "cid_old", name: "钉钉旧群", kind: "group" }];
+  await poller.refreshChatlist(["dingtalk"]);
+  const first = state.getChat("dingtalk", "cid_old");
+  assert.equal(first.duty.state, "none", "首次钉钉完整基线里已有的群不是新群");
+  assert.ok(state.data.desk.baselines.dingtalk.full_at > 0);
+  assert.ok(adapter.listArgs.some((a) => a.opts && a.opts.all === true),
+    "钉钉要单独跑一次完整基线");
+
+  adapter.chats.push({ chat_id: "cid_new", name: "钉钉新群", kind: "group" });
+  await poller.refreshChatlist(["dingtalk"]);
+  assert.equal(state.getChat("dingtalk", "cid_new").duty.state, "queued");
+});
 
 test("a failed full baseline is retried and not marked complete", async () => {
   const { state, poller, adapter } = setup();

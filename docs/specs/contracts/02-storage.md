@@ -14,7 +14,7 @@
 | version | number | 状态格式版本，当前 2；1→2 时把存量私聊的 `wake_mode` 从 `mention` 迁到 `all`（当时的真实行为），只迁一次 |
 | config | object | 见契约 03 |
 | paused | bool | 暂停定时轮询（不影响在飞 turn） |
-| runtime | object | `cycles` / `last_cycle_at` / `last_cycle_ms` / `last_result` / `stream`；给体检页显示。`stream` = `since`（账号流游标）/ `at` / `ok` / `error` / `scanned` / `matched` / `truncated_at`；丢了最多重读 2 分钟，慢车道会对账 |
+| runtime | object | `cycles` / `last_cycle_at` / `last_cycle_ms` / `last_result` / `streams` / `stream`；给体检页显示。`streams.<platform>` = `since`（该平台账号流游标）/ `at` / `ok` / `error` / `scanned` / `matched` / `truncated_at` / `missed`；`stream` 是飞书旧别名，首次写入时同步。丢了最多重读 2 分钟，慢车道会对账 |
 | desk | object | 值守台的全局状态；见「desk 对象」 |
 | chats | object | `"<platform>:<chat_id>"` → 会话对象 |
 
@@ -117,7 +117,8 @@
 | last_error | string | 最近一次值守台启动/判断错误 |
 | baseline_at | number | 第一次成功刷会话列表的时刻；之前已在的群=存量，不分诊/不清查 |
 | full_baseline_at | number | 第一次**完整**登记群列表的时刻；0=还需要一次完整分页（0.18.0 升级补全） |
-| baseline_group_ids | array | 完整基线里的群 ID 集合（最多 10000）；日常刷新命中这些 ID 的旧群不再建行/排队 |
+| baseline_group_ids | array | 飞书完整基线里的群 ID 集合（最多 10000）；日常刷新命中这些 ID 的旧群不再建行/排队 |
+| baselines | object | 分平台完整基线：`<platform>` → `{at, full_at, group_ids}`；飞书首次加载从旧 `baseline_at/full_baseline_at/baseline_group_ids` 迁移，钉钉 / 企微各跑各的，不能互相冒充 |
 | last_sweep_at | number | 上一次 @ 清查时刻 |
 
 ## recent 里的一条消息

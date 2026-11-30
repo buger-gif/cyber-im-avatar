@@ -230,7 +230,7 @@ export class Turns {
       this.acked.add(key);
       if (this.acked.size > 200) this.acked.delete(this.acked.values().next().value);
       Promise.resolve()
-        .then(() => this.im.react(chat.platform, id, ACK_EMOJI))
+        .then(() => this.im.react(chat.platform, chat.chat_id, id, ""))
         .then((r) => {
           if (!r || r.ok || r.unsupported) return;
           if (this.ackWarned.has(chat.platform)) return;

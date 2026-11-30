@@ -170,8 +170,52 @@ test("IM only downloads adapted types; sticker needs no download", async () => {
   assert.equal(sticker.sticker, true);
   const card = await im.downloadMedia("feishu", "oc_chat", { msg_id: "om_c", msg_type: "interactive" });
   assert.equal(card.unsupported, true);
-  const ding = await im.downloadMedia("dingtalk", "cid", { msg_id: "m", msg_type: "image" });
-  assert.equal(ding.unsupported, true);
+  const dingText = await im.downloadMedia("dingtalk", "cid", { msg_id: "m", msg_type: "text" });
+  assert.equal(dingText.unsupported, true);
+});
+
+test("wecom groups list follows next_cursor and maps chat names", async () => {
+  const a = new Adapter("wecom", { dir: "/nonexistent-im-test" });
+  let calls = 0;
+  const seen = [];
+  a.run = async (args) => {
+    calls += 1;
+    seen.push(args);
+    if (calls === 1) {
+      return { rc: 0, raw: "", json: {
+        chats: [{ chat_id: "chat-1", chat_name: "示例群一" }],
+        has_more: true, next_cursor: "c2", chats_count: 1,
+      } };
+    }
+    return { rc: 0, raw: "", json: {
+      chats: [{ chat_id: "chat-2", chat_name: "示例群二" }],
+      has_more: false, chats_count: 1,
+    } };
+  };
+  const r = await a.listChats(20, { all: true });
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.items.map((x) => [x.chat_id, x.name, x.kind]), [
+    ["chat-1", "示例群一", "group"],
+    ["chat-2", "示例群二", "group"],
+  ]);
+  assert.equal(calls, 2);
+  assert.ok(seen[0].includes("--begin-time"));
+  assert.ok(seen[0].includes("--end-time"));
+  assert.equal(seen[1][seen[1].indexOf("--cursor") + 1], "c2");
+});
+
+test("wecom group search falls back to locally filtering recent groups", async () => {
+  const a = new Adapter("wecom", { dir: "/nonexistent-im-test" });
+  a.run = async () => ({ rc: 0, raw: "", json: {
+    chats: [{ chat_id: "chat-1", chat_name: "示例项目群" },
+      { chat_id: "chat-2", chat_name: "示例闲聊群" }],
+    has_more: false,
+  } });
+  const r = await a.searchChats("项目", 20);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.items.map((x) => [x.chat_id, x.name, x.kind]), [
+    ["chat-1", "示例项目群", "group"],
+  ]);
 });
 
 test("wecom media fingerprints include the media id instead of colliding", () => {
@@ -186,6 +230,29 @@ test("wecom media fingerprints include the media id instead of colliding", () =>
   const sameText = a.norm({ send_time: base.send_time, userid: "u1", msg_type: "text",
     text: { content: "hi" } });
   assert.equal(text.msg_id, sameText.msg_id, "文本指纹保持稳定");
+});
+
+test("dingtalk media mget downloads the resource ledger", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "im-ding-media-"));
+  const media = new MediaStore(dir);
+  const im = new IM({ dir, media });
+  const a = im.adapter("dingtalk");
+  a.run = async (args, timeout, opts) => {
+    fs.writeFileSync(path.join(opts.cwd, "report.pdf"), "pdf-bytes");
+    return { rc: 0, raw: "", json: { messages: [{
+      messageId: "m1",
+      resourceDownloads: [{
+        localPath: "report.pdf", fileName: "report.pdf", mediaType: "file",
+      }],
+    }] } };
+  };
+  const r = await im.downloadMedia("dingtalk", "cid_group=", {
+    msg_id: "m1", msg_type: "file",
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.files.length, 1);
+  assert.equal(fs.readFileSync(r.files[0].path, "utf8"), "pdf-bytes");
+  assert.match(r.files[0].name, /\.pdf$/);
 });
 
 test("wecom media files get downloads into the message media dir", async () => {
@@ -257,6 +324,18 @@ test("feishu reactions use lark-cli as the user; other platforms skip without sp
   const bad = await im.react("feishu", "om_2");
   assert.equal(bad.ok, false);
   assert.match(bad.error, /permission denied/);
+
+  // 钉钉回执需要 conversationId，默认表情名是「收到」。
+  const ding = im.adapter("dingtalk");
+  ding.run = async (args) => {
+    seen = { args };
+    return { rc: 0, raw: "", json: { success: true } };
+  };
+  const dr = await im.react("dingtalk", "cid_group=", "m1", "");
+  assert.equal(dr.ok, true);
+  assert.ok(seen.args.includes("--conversation-id"));
+  assert.equal(seen.args[seen.args.indexOf("--conversation-id") + 1], "cid_group=");
+  assert.equal(seen.args[seen.args.indexOf("--emoji") + 1], "收到");
 });
 
 test("feishu at-me search normalizes chat/sender/content and returns messages", async () => {
@@ -325,9 +404,19 @@ test("feishu self-mention search filters sender and at-chatter-ids and keeps cha
   assert.ok(r.items[0].ts_epoch > 0);
 
   const ding = new Adapter("dingtalk", { dir: "/nonexistent-im-test" });
-  assert.equal(ding.supportsSelfMentions, false);
-  const unsupported = await ding.searchSelfMentions({ selfId: "u" });
-  assert.equal(unsupported.unsupported, true);
+  assert.equal(ding.supportsSelfMentions, true);
+  ding.run = async () => ({ rc: 0, raw: "", json: { messages: [{
+    messageId: "m1", conversationId: "cid_g=", senderId: "user-1",
+    text: { content: "@我 启动" }, createTime: "2026-11-12 22:00",
+    sender: "我", messageType: "text",
+  }] } });
+  const ds = await ding.searchSelfMentions({
+    selfId: "user-1",
+    start: new Date("2026-11-12T22:00:00+08:00"),
+    end: new Date("2026-11-12T23:00:00+08:00"),
+  });
+  assert.equal(ds.ok, true);
+  assert.equal(ds.items[0].chat_id, "cid_g=");
 });
 
 test("feishu chatMembers counts users and reports truncation/unsupported", async () => {
@@ -348,11 +437,15 @@ test("feishu chatMembers counts users and reports truncation/unsupported", async
   assert.equal(r.count, 1);
 
   const d = new Adapter("dingtalk", { dir: "/nonexistent-im-test" });
-  assert.equal(d.supportsAtMe, false);
-  assert.equal(d.supportsMembers, false);
-  r = await d.chatMembers("cid");
-  assert.equal(r.ok, false);
-  assert.equal(r.known, false);
+  assert.equal(d.supportsAtMe, true);
+  assert.equal(d.supportsMembers, true);
+  d.run = async () => ({ rc: 0, raw: "", json: {
+    counts: { users: 7 }, buckets: { users: { complete: true } },
+  } });
+  r = await d.chatMembers("cid_group=");
+  assert.equal(r.ok, true);
+  assert.equal(r.known, true);
+  assert.equal(r.count, 7);
 });
 
 test("feishu full baseline list uses page-all and page-size 100", async () => {
@@ -512,6 +605,22 @@ test("IM.sendCard/patchCard/recallCard are feishu-only", async () => {
   assert.equal((await im.recallCard("wecom", "om_card")).unsupported, true);
 });
 
+test("dingtalk quotedMessage becomes a direct quote pointer", () => {
+  const a = new Adapter("dingtalk", { dir: "/nonexistent-im-test" });
+  const m = a.norm({
+    messageId: "m2", senderId: "Dd_other", messageType: "text",
+    text: { content: "收到，按这个排" }, createTime: "2026-11-27 15:02",
+    quotedMessage: {
+      messageId: "m1", senderId: "Dd_me", sender: "我", messageType: "text",
+      text: { content: "周五前给排期" }, createTime: "2026-11-27 15:00",
+    },
+  });
+  assert.equal(m.reply_to, "m1");
+  assert.equal(m.quote.msg_id, "m1");
+  assert.equal(m.quote.sender_name, "我");
+  assert.equal(m.quote.content, "周五前给排期");
+});
+
 test("norm keeps feishu reply_to, including object-shaped parent ids", () => {
   const a = new Adapter("feishu", { dir: "/nonexistent-im-test" });
   const m = a.norm({
@@ -652,6 +761,29 @@ test("account message stream treats has_more as incomplete and surfaces errors",
   const bad = await a.searchMessages({ chatIds: ["oc_g"] });
   assert.equal(bad.ok, false);
   assert.match(bad.error, /permission denied/);
+});
+
+test("dingtalk account stream passes each watched conversation and maps chat ids", async () => {
+  const a = new Adapter("dingtalk", { dir: "/nonexistent-im-test" });
+  let seen = null;
+  a.run = async (args) => {
+    seen = args;
+    return { rc: 0, raw: "", json: {
+      complete: false,
+      messages: [{
+        messageId: "m1", conversationId: "cid_g1=", senderId: "Dd_a",
+        text: { content: "hi" }, createTime: "2026-11-27 15:00", messageType: "text",
+      }],
+    } };
+  };
+  const r = await a.searchMessages({
+    chatIds: ["cid_g1=", "cid_g2="], start: new Date(), end: new Date(),
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.complete, false);
+  assert.equal(r.items[0].chat_id, "cid_g1=");
+  const hits = seen.reduce((n, v, i) => (v === "--chat-id" ? n.concat(seen[i + 1]) : n), []);
+  assert.deepEqual(hits, ["cid_g1=", "cid_g2="]);
 });
 
 test("fetchSince reads a time window and returns the platform's completeness", async () => {

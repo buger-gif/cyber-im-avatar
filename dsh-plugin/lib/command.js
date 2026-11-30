@@ -107,7 +107,7 @@ export function isStartCommand(msg, {
   const ids = (Array.isArray(selfIds) && selfIds.length ? selfIds : [selfId])
     .map((v) => String(v || "")).filter(Boolean);
   if (!ids.length || !ids.includes(String(msg.sender_id || ""))) return false;
-  if (!isMention(msg, ids, selfNames)) return false;
+  if (!isMention(msg, ids, selfNames) && !msg.server_at_me) return false;
   const body = stripMentions(msg.content, selfNames).toLowerCase();
   return body.includes(kw.toLowerCase());
 }

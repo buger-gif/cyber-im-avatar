@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """钉钉（dws / dingtalk-workspace-cli）监听入口。通用引擎见 listen_core.py。
 
-按 dws v1.0.66 实测命令实现（2026-10 校准，本机 npm i -g dingtalk-workspace-cli）：
+按 dws v1.0.70 的命令核对（2026-11；真机字段仍需 probe）：
   本人 ID : dws profile list            → profiles[].userId（未登录时为空数组）
   群消息  : dws chat +chat-messages --group <群名|openConversationId> --limit N
   单聊    : dws chat +chat-messages --user <userId> --limit N
+  单聊(Dd): dws chat +chat-messages --open-dingtalk-id <Dd…> --limit N
   会话列表: dws chat +recent-conversations（最近有新消息的单聊+群聊）
   搜人    : dws contact user search --query "关键词" → result[].userId
   发送    : dws chat +messages-send / dws chat +dm --to 姓名 --content "..."
@@ -33,6 +34,8 @@ ADAPTER = {
     "f_self_id": [["profiles", 0, "userId"], ["current", "userId"], ["data", "userId"]],
     "cmd_list": ["chat", "+chat-messages", "--group", "{chat_id}", "--limit", "20"],
     "cmd_list_user": ["chat", "+chat-messages", "--user", "{user_id}", "--limit", "20"],
+    "cmd_list_open": ["chat", "+chat-messages", "--open-dingtalk-id", "{chat_id}",
+                      "--limit", "20"],
     "order": "desc",
     "f_items": [["messages"], ["data", "messages"], ["result", "messages"]],
     "f_count": [["count"], ["data", "count"]],
