@@ -174,12 +174,48 @@ test("IM only downloads adapted types; sticker needs no download", async () => {
   assert.equal(ding.unsupported, true);
 });
 
+test("wecom media fingerprints include the media id instead of colliding", () => {
+  const a = new Adapter("wecom", { dir: "/nonexistent-im-test" });
+  const base = { send_time: "2026-11-27 15:00:00", userid: "u1", msg_type: "image" };
+  const one = a.norm({ ...base, image: { media_id: "mid-1" } });
+  const two = a.norm({ ...base, image: { media_id: "mid-2" } });
+  assert.ok(one.msg_id.startsWith("fp_"));
+  assert.notEqual(one.msg_id, two.msg_id);
+  const text = a.norm({ send_time: base.send_time, userid: "u1", msg_type: "text",
+    text: { content: "hi" } });
+  const sameText = a.norm({ send_time: base.send_time, userid: "u1", msg_type: "text",
+    text: { content: "hi" } });
+  assert.equal(text.msg_id, sameText.msg_id, "文本指纹保持稳定");
+});
+
+test("wecom media files get downloads into the message media dir", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "im-wecom-media-"));
+  const media = new MediaStore(dir);
+  const im = new IM({ dir, media });
+  const a = im.adapter("wecom");
+  a.run = async (args, timeout, opts) => {
+    // CLI 按 --output-dir 落盘；模拟写一个真实文件，返回值给 media_item.file_path。
+    fs.writeFileSync(path.join(opts.cwd, "照片.png"), "png-bytes");
+    return { rc: 0, raw: "", json: { media_item: {
+      file_path: "照片.png", file_name: "照片.png", media_type: "image",
+    } } };
+  };
+  const r = await im.downloadMedia("wecom", "user-1", {
+    msg_id: "fp_1", msg_type: "image", media_id: "media_1",
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.files.length, 1);
+  assert.ok(fs.existsSync(r.files[0].path));
+  assert.equal(fs.readFileSync(r.files[0].path, "utf8"), "png-bytes");
+  assert.match(r.files[0].name, /\.png$/);
+});
+
 test("wecom media command unavailable degrades as unsupported", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "im-im-"));
   const media = new MediaStore(dir);
   const im = new IM({ dir, media });
   const a = im.adapter("wecom");
-  a.run = async () => ({ rc: 127, raw: "unknown command: media", json: null });
+  a.run = async () => ({ rc: 127, raw: "unknown command: message files get", json: null });
   const r = await im.downloadMedia("wecom", "user-1", {
     msg_id: "fp_1", msg_type: "image", media_id: "media_1",
   });
@@ -646,33 +682,90 @@ test("fetchSince reads a time window and returns the platform's completeness", a
   assert.ok(seen.includes("--page-all"));
 });
 
-test("fetchSince on wecom maps has_more to completeness", async () => {
+test("fetchSince on wecom follows next_cursor until has_more is false", async () => {
   const a = new Adapter("wecom", { dir: "/nonexistent-im-test" });
-  a.run = async () => ({
-    rc: 0, raw: "",
-    json: { messages: [{ send_time: "2026-11-27 15:00", userid: "u1", text: { content: "hi" } }],
-      has_more: true, messages_count: 1 },
-  });
+  let calls = 0;
+  const seen = [];
+  a.run = async (args) => {
+    calls += 1;
+    seen.push(args);
+    if (calls === 1) {
+      return { rc: 0, raw: "", json: {
+        messages: [{ send_time: "2026-11-27 15:02", userid: "u1", text: { content: "新" } }],
+        has_more: true, next_cursor: "c2", messages_count: 1,
+      } };
+    }
+    return { rc: 0, raw: "", json: {
+      messages: [{ send_time: "2026-11-27 15:00", userid: "u1", text: { content: "旧" } }],
+      has_more: false, messages_count: 1,
+    } };
+  };
+  const r = await a.fetchSince("chat1", { since: 1_700_000_000, until: 1_700_001_000 });
+  assert.equal(r.ok, true);
+  assert.equal(r.complete, true);
+  assert.equal(r.messages.length, 2);
+  assert.deepEqual(r.messages.map((m) => m.content), ["旧", "新"]);
+  assert.equal(calls, 2);
+  assert.ok(seen[0].includes("--cursor") === false, "第一页不带 cursor");
+  assert.ok(seen[1].includes("--cursor"));
+  assert.equal(seen[1][seen[1].indexOf("--cursor") + 1], "c2");
+});
+
+test("fetchSince on wecom keeps partial pages and marks the window incomplete", async () => {
+  const a = new Adapter("wecom", { dir: "/nonexistent-im-test" });
+  let calls = 0;
+  a.run = async () => {
+    calls += 1;
+    if (calls === 1) {
+      return { rc: 0, raw: "", json: {
+        messages: [{ send_time: "2026-11-27 15:00", userid: "u1", text: { content: "hi" } }],
+        has_more: true, next_cursor: "c2", messages_count: 1,
+      } };
+    }
+    return { rc: 1, raw: "network down", json: null };
+  };
   const r = await a.fetchSince("chat1", { since: 1_700_000_000, until: 1_700_001_000 });
   assert.equal(r.ok, true);
   assert.equal(r.complete, false);
   assert.equal(r.messages.length, 1);
-
-  a.run = async () => ({
-    rc: 0, raw: "",
-    json: { messages: [{ send_time: "2026-11-27 15:00", userid: "u1", text: { content: "hi" } }],
-      has_more: false, messages_count: 1 },
-  });
-  const ok = await a.fetchSince("chat1", { since: 1_700_000_000, until: 1_700_001_000 });
-  assert.equal(ok.complete, true);
+  assert.match(r.error_detail, /network down/);
 });
 
-test("fetchSince on dingtalk reports unsupported instead of pretending", async () => {
+test("fetchSince on dingtalk reads a complete window and keeps rc=7 partials", async () => {
   const a = new Adapter("dingtalk", { dir: "/nonexistent-im-test" });
-  const r = await a.fetchSince("cid", { since: 1, until: 2 });
+  let args = null;
+  a.run = async (a2) => {
+    args = a2;
+    return { rc: 0, raw: "", json: {
+      complete: true, messages: [{
+        messageId: "m1", senderId: "Dd_a", text: { content: "hi" },
+        createTime: "2026-11-27 15:00", messageType: "text",
+      }],
+    } };
+  };
+  const r = await a.fetchSince("cidrABC=", { since: 1_700_000_000, until: 1_700_001_000 });
+  assert.equal(r.ok, true);
+  assert.equal(r.complete, true);
+  assert.equal(r.messages.length, 1);
+  assert.ok(args.includes("--start"));
+  assert.ok(args.includes("--page-all"));
+  assert.ok(args.includes("--group"));
+
+  a.run = async () => ({ rc: 7, raw: "partial failure", json: {
+    complete: false, messages: [{ messageId: "m2", senderId: "Dd_a", text: { content: "半" } }],
+  } });
+  const partial = await a.fetchSince("cidrABC=", { since: 1, until: 2 });
+  assert.equal(partial.ok, true);
+  assert.equal(partial.complete, false);
+  assert.equal(partial.messages.length, 1);
+  assert.match(partial.error_detail, /rc=7/);
+});
+
+test("dingtalk error envelopes are reported before schema mismatch", async () => {
+  const a = new Adapter("dingtalk", { dir: "/nonexistent-im-test" });
+  const r = a.parseListResult({ error: { message: "no permission" } }, '{"error":{"message":"no permission"}}');
   assert.equal(r.ok, false);
-  assert.equal(r.unsupported, true);
-  assert.equal(r.complete, null);
+  assert.match(r.error, /no permission|缺少权限|权限/);
 });
 
 test("at-me search narrows to chat ids when given", async () => {

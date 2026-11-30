@@ -821,6 +821,25 @@ test("chat mode writes watching/timer/wake_mode for groups and now for DMs", asy
   assert.equal(out.body.chat.mentionable, false);
 });
 
+test("wecom groups cannot choose mention; joining watch falls back to all", async () => {
+  const { app, state } = makeApp();
+  let out = await app.handle("/api/chat/mode", "POST", null, {
+    platform: "wecom", chat_id: "wx_group", name: "企微群", kind: "group", mode: "mention",
+  });
+  assert.equal(out.body.ok, false);
+  assert.match(out.body.reason, /读不到 @/);
+  assert.equal(state.getChat("wecom", "wx_group").watching, false, "拒绝时不能留下半开状态");
+
+  out = await app.handle("/api/watch", "POST", null, {
+    platform: "wecom", chat_id: "wx_group", name: "企微群", kind: "group", watching: true,
+  });
+  assert.equal(out.body.ok, true);
+  const chat = state.getChat("wecom", "wx_group");
+  assert.equal(chat.wake_mode, "all");
+  assert.equal(out.body.chat.wake_mode, "all");
+  assert.match(out.body.notice || "", /全部消息/);
+});
+
 test("chat list exposes whether mention mode can work per platform", async () => {
   const { app, state } = makeApp();
   state.ensureChat("feishu", "oc_dm", { name: "飞书对象", kind: "p2p" }).watching = true;

@@ -100,12 +100,14 @@ export function stripMentions(content, selfNames = []) {
  * 只认 ASCII 大小写不敏感；中文与符号按原样包含匹配。
  */
 export function isStartCommand(msg, {
-  selfId = "", selfNames = [], keyword = "",
+  selfId = "", selfIds = [], selfNames = [], keyword = "",
 } = {}) {
   const kw = normalizeKeyword(keyword);
   if (!msg || !kw) return false;
-  if (!selfId || String(msg.sender_id || "") !== String(selfId)) return false;
-  if (!isMention(msg, selfId, selfNames)) return false;
+  const ids = (Array.isArray(selfIds) && selfIds.length ? selfIds : [selfId])
+    .map((v) => String(v || "")).filter(Boolean);
+  if (!ids.length || !ids.includes(String(msg.sender_id || ""))) return false;
+  if (!isMention(msg, ids, selfNames)) return false;
   const body = stripMentions(msg.content, selfNames).toLowerCase();
   return body.includes(kw.toLowerCase());
 }

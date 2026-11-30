@@ -170,9 +170,11 @@ export class App {
     workspaces.decorateChat(out);
     const ti = this.poller.turnInfo(chat);
     out.timer = Number(chat.timer) || 0;
-    out.wake_mode = chat.wake_mode === "all" ? "all" : "mention";
     // 该平台能不能判定「@ 我」；false 时面板不该给一个永远不会触发的「只盯 @我」。
     out.mentionable = this.poller.canMention(chat.platform);
+    // 企微群的旧 mention 是空开关，实际按全部消息；显示与 process 的迁移保持一致。
+    out.wake_mode = (!out.mentionable && chat.kind === "group")
+      ? "all" : (chat.wake_mode === "all" ? "all" : "mention");
     out.last_wake_at = Number(chat.last_wake_at) || 0;
     out.blocked = !!chat.blocked;
     out.watching = !!chat.watching;
@@ -472,9 +474,18 @@ export class App {
     // 加入值守的默认口径：盯上就要真的拉。群只有 timer=1 才进轮询，私聊 timer=-1
     // 表示「不盯」——重新加入时必须把 -1 清掉，否则看着在盯、其实一条都不拉。
     // wake_mode 不动：沿用上次的关注程度（关闭时不改写，见 chatMode）。
+    let notice = "";
     if (watching) {
       if (Number(chat.timer) !== 1) chat.timer = 1;
-      if (chat.kind === "group" && chat.wake_mode !== "all") chat.wake_mode = "mention";
+      if (chat.kind === "group") {
+        if (!this.poller.canMention(platform)) {
+          // 企微读不到 @；群没有「只盯 @」这个可用档位，直接落到全部消息。
+          if (chat.wake_mode !== "all") notice = "该平台读不到 @，群已按全部消息值守";
+          chat.wake_mode = "all";
+        } else if (chat.wake_mode !== "all") {
+          chat.wake_mode = "mention";
+        }
+      }
       this.applySendDefault(chat);
     }
     // 加入值守即视为启用该平台：钉钉默认不开，避免没装 dws 的用户每轮白跑一次 whoami。
@@ -496,7 +507,7 @@ export class App {
     // 记忆文件放在开场轮之后 ensure：开场前的 pollChat 已把最近消息并进 recent，
     // 单聊才能按发送者推出对方的人物档案（spec 0035）。
     try { this.profiles.ensureMemory(platform, chat, this.selfId(platform)); } catch { /* best effort */ }
-    return { ok: true, chat: this.publicChat(chat), open };
+    return { ok: true, chat: this.publicChat(chat), open, ...(notice ? { notice } : {}) };
   }
 
   async unwatch(q, body = {}) {
@@ -571,8 +582,8 @@ export class App {
     const chat = this.state.ensureChat(platform, chatId, {
       name: pick(q, body, "name"), kind: pick(q, body, "kind"),
     });
-    if (mode === "mention" && chat.kind !== "group" && !this.poller.canMention(platform)) {
-      return { ok: false, reason: "该平台私聊读不到 @ 信息，不能只认 @我" };
+    if (mode === "mention" && !this.poller.canMention(platform)) {
+      return { ok: false, reason: "该平台读不到 @ 信息，不能只认 @我" };
     }
     const on = mode !== "off";
     const wasOn = !!chat.watching;

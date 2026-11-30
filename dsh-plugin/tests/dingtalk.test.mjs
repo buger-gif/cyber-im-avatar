@@ -4,18 +4,25 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { Adapter, dingtalkIsConversation } from "../lib/im.js";
+import { Adapter, dingtalkIsConversation, dingtalkTarget } from "../lib/im.js";
 
 function adapter(env = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "im-dtalk-"));
   fs.writeFileSync(path.join(dir, "env.json"), JSON.stringify(env));
-  return new Adapter("dingtalk", { dir });
+  const a = new Adapter("dingtalk", { dir });
+  // 单测不拉起真 CLI；版本门槛另有专测。
+  a.checkVersion = async () => ({ ok: true, version: "1.0.70", min: "1.0.70" });
+  return a;
 }
 
 test("dingtalk conversation ids are told apart from user ids", () => {
   assert.equal(dingtalkIsConversation("cidrABC="), true);
+  assert.equal(dingtalkIsConversation("Dd_self"), false);
   assert.equal(dingtalkIsConversation("user-1234"), false);
   assert.equal(dingtalkIsConversation(""), false);
+  assert.equal(dingtalkTarget("cidrABC="), "group");
+  assert.equal(dingtalkTarget("Dd_self"), "open");
+  assert.equal(dingtalkTarget("user-1234"), "user");
 });
 
 test("dingtalk whoami reads userId and name from profile list", async () => {
@@ -27,7 +34,32 @@ test("dingtalk whoami reads userId and name from profile list", async () => {
   const r = await a.whoami();
   assert.equal(r.ok, true);
   assert.equal(r.self_id, "user-1");
+  assert.deepEqual(r.self_ids, ["user-1"]);
   assert.equal(r.name, "示例本人");
+});
+
+test("dingtalk whoami adds openDingTalkId from get-self for sender matching", async () => {
+  const a = adapter();
+  a.run = async (args) => {
+    if (args.includes("get-self")) {
+      return { rc: 0, raw: "", json: { openDingTalkId: "Dd_self", userId: "user-1" } };
+    }
+    return { rc: 0, raw: "", json: { ok: true, profiles: [{ userId: "user-1", name: "示例本人" }] } };
+  };
+  const r = await a.whoami();
+  assert.equal(r.ok, true);
+  assert.equal(r.self_id, "user-1");
+  assert.equal(r.open_id, "Dd_self");
+  assert.deepEqual(r.self_ids, ["Dd_self", "user-1"]);
+});
+
+test("dingtalk version gate refuses an old CLI before polling", async () => {
+  const a = adapter();
+  a.checkVersion = Adapter.prototype.checkVersion;
+  a.run = async () => ({ rc: 0, raw: "dws version 1.0.66", json: null });
+  const r = await a.whoami();
+  assert.equal(r.ok, false);
+  assert.match(r.detail, /版本过低.*1\.0\.70/);
 });
 
 test("dingtalk whoami refuses a cached self_id when profile list is empty", async () => {
@@ -67,6 +99,10 @@ test("dingtalk fetch routes conversation ids to --group and user ids to --user",
   await a.fetchMessages("user-9", { limit: 5 });
   assert.ok(seen[1].includes("--user"));
   assert.ok(seen[1].includes("user-9"));
+
+  await a.fetchMessages("Dd_open_9", { limit: 5 });
+  assert.ok(seen[2].includes("--open-dingtalk-id"));
+  assert.ok(seen[2].includes("Dd_open_9"));
 });
 
 test("dingtalk recent conversations parse into chat rows", async () => {
@@ -115,4 +151,7 @@ test("dingtalk send uses --chat-id for conversations and --user for people", asy
   await a.sendText("user-2", "你好");
   assert.ok(seen[1].includes("--user"));
   assert.ok(seen[1].includes("user-2"));
+  await a.sendText("Dd_open_2", "你好");
+  assert.ok(seen[2].includes("--open-dingtalk-id"));
+  assert.ok(seen[2].includes("Dd_open_2"));
 });

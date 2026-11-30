@@ -558,11 +558,11 @@ export class Poller {
       }
       items.push(...r.items);
     }
-    const selfId = this.identity.feishu?.self_id || "";
+    const selfIds = this.selfIds("feishu");
     const names = this.selfNames("feishu");
     const byChat = new Map();
     for (const m of items) {
-      if (!isMention(m, selfId, names)) continue;
+      if (!isMention(m, selfIds, names)) continue;
       const chat = this.state.getChat("feishu", m.chat_id);
       if (!chat || chat.blocked || !chat.watching) continue;
       if (!byChat.has(m.chat_id)) byChat.set(m.chat_id, []);
@@ -594,6 +594,19 @@ export class Poller {
     info.checked_at = nowSec();
     this.identity[platform] = info;
     return info;
+  }
+
+  /** 本人稳定 ID 集合：钉钉 userId 与消息 senderId 可能不同，任一命中即本人。 */
+  selfIds(platform) {
+    const info = this.identity[platform] || {};
+    const list = Array.isArray(info.self_ids) && info.self_ids.length
+      ? info.self_ids : [info.self_id];
+    return [...new Set(list.map((v) => String(v || "")).filter(Boolean))];
+  }
+
+  isSelf(platform, senderId) {
+    const id = String(senderId || "");
+    return !!id && this.selfIds(platform).includes(id);
   }
 
   selfNames(platform) {
@@ -894,7 +907,7 @@ export class Poller {
     chat.last_sync = now;
     let messages = (r.messages || []).map((m) => ({
       ...m, platform, chat_id: chatId,
-      is_self: !!ident.self_id && m.sender_id === ident.self_id,
+      is_self: this.isSelf(platform, m.sender_id),
     }));
     if (interval) {
       const epochs = messages.map((m) => Number(m.ts_epoch) || 0).filter((x) => x > 0);
@@ -928,7 +941,7 @@ export class Poller {
           const names = this.selfNames(platform);
           for (const m of at.items || []) {
             if (!m?.msg_id || have.has(String(m.msg_id))) continue;
-            if (!isMention(m, ident.self_id, names)) continue;
+            if (!isMention(m, this.selfIds(platform), names)) continue;
             have.add(String(m.msg_id));
             messages.push({ ...m, platform, chat_id: chatId, is_self: false });
           }
@@ -980,7 +993,7 @@ export class Poller {
     const now = nowSec();
     const items = (messages || []).map((m) => ({
       ...m, platform, chat_id: chat.chat_id,
-      is_self: !!ident?.self_id && m.sender_id === ident.self_id,
+      is_self: this.isSelf(platform, m.sender_id),
     }));
     chat.last_sync = now;
     chat.last_error = "";
@@ -1014,15 +1027,21 @@ export class Poller {
   }
 
   process(chat, messages, { baseline, platform, advance = true }) {
-    const selfId = this.identity[platform]?.self_id || "";
+    // 企微群没有 @ 判定：旧 state 里的 mention 是空开关，落到全部消息并留一句提示。
+    if (chat.platform === "wecom" && chat.kind === "group" && chat.wake_mode === "mention") {
+      chat.wake_mode = "all";
+      chat.mode_notice = "该平台读不到 @，已按全部消息值守";
+    }
+    const selfIds = this.selfIds(platform);
+    const selfId = selfIds[0] || "";
     const names = this.selfNames(platform);
     // 本人 @ 自己 = 对替身说话（spec 0029 / 0039）。它不是"已经回复了对面"，
     // 不该参与 selfEpoch——否则会把自己刚下指令时对面还没处理的 @ 吞掉。
-    const isCmdMsg = (m) => !!selfId && m.sender_id === selfId &&
-      isMention(m, selfId, names);
+    const isCmdMsg = (m) => this.isSelf(platform, m.sender_id) &&
+      isMention(m, selfIds, names);
     const progressIds = new Set((chat.progress?.ids || []).map(String));
     const selfEpoch = Math.max(0, ...messages
-      .filter((m) => selfId && m.sender_id === selfId && !isCmdMsg(m) &&
+      .filter((m) => this.isSelf(platform, m.sender_id) && !isCmdMsg(m) &&
         !progressIds.has(String(m.msg_id)))
       .map((m) => Number(m.ts_epoch) || 0));
     // 水位只用于展示与旧数据兼容；「新不新」由 seen 环回答（spec 0065）。
@@ -1054,14 +1073,14 @@ export class Poller {
       const epoch = Number(m.ts_epoch) || 0;
       if (floor && epoch < floor) continue;
       const stale = !baseline && epoch < windowFloor;
-      const isSelf = !!selfId && m.sender_id === selfId;
+      const isSelf = this.isSelf(platform, m.sender_id);
       const allMode = chat.kind === "group" && chat.wake_mode === "all";
       // 私聊「只认 @」：非 @ 记知会，正文不落盘、不算待回、不进唤醒批次。
       const dmMention = chat.kind !== "group" && chat.wake_mode === "mention";
       let kind;
       if (isSelf) kind = isCmdMsg(m) ? "cmd" : "out";
-      else if (chat.kind === "group") kind = isMention(m, selfId, names) ? "mention" : "fyi";
-      else if (dmMention) kind = isMention(m, selfId, names) ? "dm" : "fyi";
+      else if (chat.kind === "group") kind = isMention(m, selfIds, names) ? "mention" : "fyi";
+      else if (dmMention) kind = isMention(m, selfIds, names) ? "dm" : "fyi";
       else kind = "dm";
       let state;
       let skip = "";
@@ -1288,11 +1307,11 @@ export class Poller {
     const cfg = this.cfg.command || {};
     if (!commandEnabled(cfg)) return { consumed: new Set(), results: [], started: false };
     const keyword = normalizeKeyword(cfg.start_keyword);
-    const selfId = this.identity[chat.platform]?.self_id || "";
+    const selfIds = this.selfIds(chat.platform);
     const names = this.selfNames(chat.platform);
     const hits = (Array.isArray(batch) ? batch : [])
       .filter((m) => m && m.kind === "cmd" &&
-        isStartCommand(m, { selfId, selfNames: names, keyword }))
+        isStartCommand(m, { selfId: selfIds[0] || "", selfIds, selfNames: names, keyword }))
       .sort((a, b) => (Number(b.ts_epoch) || 0) - (Number(a.ts_epoch) || 0));
     const consumed = new Set();
     const results = [];
@@ -1359,7 +1378,8 @@ export class Poller {
       current.target = true;
       current.timer = 1;
       if (current.kind === "group") {
-        if (current.wake_mode !== "all") current.wake_mode = "mention";
+        if (!this.canMention(current.platform)) current.wake_mode = "all";
+        else if (current.wake_mode !== "all") current.wake_mode = "mention";
       } else if (!["all", "mention"].includes(current.wake_mode)) {
         current.wake_mode = "all";
       }
@@ -1404,20 +1424,21 @@ export class Poller {
             handleCommands: false,
           });
         } catch { /* 补不到上下文就用指令本身 */ }
-        const selfId = this.identity[current.platform]?.self_id || "";
+        const selfIds = this.selfIds(current.platform);
+        const selfId = selfIds[0] || "";
         const names = this.selfNames(current.platform);
         try {
           const raw = await this.fetchThread(current.platform, current.chat_id, 30);
           if (raw.ok && raw.items.length) {
             contextMessages = raw.items
               .map((m) => {
-                const isSelf = !!selfId && m.sender_id === selfId;
+                const isSelf = this.isSelf(current.platform, m.sender_id);
                 let kind = "dm";
                 if (isSelf) {
-                  kind = isStartCommand(m, { selfId, selfNames: names, keyword: kw })
+                  kind = isStartCommand(m, { selfId, selfIds, selfNames: names, keyword: kw })
                     ? "cmd" : "out";
                 } else if (current.kind === "group") {
-                  kind = isMention(m, selfId, names) ? "mention" : "fyi";
+                  kind = isMention(m, selfIds, names) ? "mention" : "fyi";
                 }
                 return {
                   ...m,
@@ -1434,7 +1455,8 @@ export class Poller {
         if (current.kind !== "group" &&
             (current.name === current.chat_id || !current.name)) {
           const other = (contextMessages || current.recent || []).find((m) =>
-            m.sender_id && m.sender_id !== selfId && String(m.sender_name || "").trim());
+            m.sender_id && !this.isSelf(current.platform, m.sender_id) &&
+            String(m.sender_name || "").trim());
           if (other) current.name = String(other.sender_name).trim();
         }
       }
@@ -1516,6 +1538,7 @@ export class Poller {
       if (!ident?.ok || !ident.self_id) {
         error = "identity_unavailable";
       } else {
+        const selfIds = this.selfIds("feishu");
         const r = await adapter.searchSelfMentions({
           selfId: ident.self_id,
           start: new Date((now - COMMAND_SCAN_LOOKBACK_SEC) * 1000),
@@ -1532,7 +1555,7 @@ export class Poller {
             (Number(b.ts_epoch) || 0) - (Number(a.ts_epoch) || 0))) {
             if (!m?.chat_id || !m.msg_id || seen.has(m.msg_id)) continue;
             seen.add(m.msg_id);
-            if (!isStartCommand(m, { selfId: ident.self_id, selfNames: names, keyword })) continue;
+            if (!isStartCommand(m, { selfId: ident.self_id, selfIds, selfNames: names, keyword })) continue;
             let kind = m.chat_type === "group" ? "group"
               : (m.chat_type === "p2p" ? "p2p" : "");
             if (!kind) {
@@ -1577,9 +1600,8 @@ export class Poller {
         limit: n, lookbackMin,
       });
       if (!r.ok) return { ok: false, items: [], error: r.error || "fetch failed" };
-      const selfId = this.identity[platform]?.self_id;
       const items = r.messages.slice(0, n).map((m) => ({
-        ...m, platform, chat_id: chatId, is_self: !!selfId && m.sender_id === selfId,
+        ...m, platform, chat_id: chatId, is_self: this.isSelf(platform, m.sender_id),
       }));
       // 面板线程也显示引用原文；取不到就只留指针，不阻断。
       try { await this.im.adapter(platform).resolveQuotes?.(items); } catch { /* 引用取不到不阻断 */ }
@@ -1738,15 +1760,16 @@ export class Poller {
     if (!ident?.ok || !ident.self_id) throw new Error("identity_unavailable");
     const r = await this.im.adapter(chat.platform).fetchMessages(chat.chat_id, { limit: 10 });
     if (!r.ok) throw new Error(String(r.error || "fetch failed").slice(0, 200));
+    const selfIds = this.selfIds(chat.platform);
     const messages = r.messages.slice(0, 10).map((m) => ({
       ...m, platform: chat.platform, chat_id: chat.chat_id,
-      is_self: !!ident.self_id && m.sender_id === ident.self_id,
+      is_self: this.isSelf(chat.platform, m.sender_id),
     }));
     const baseline = !chat.last_epoch && !chat.last_msg_id;
     const names0 = this.selfNames(chat.platform);
-    const anyMention = messages.some((m) => !m.is_self && isMention(m, ident.self_id, names0));
+    const anyMention = messages.some((m) => !m.is_self && isMention(m, selfIds, names0));
     for (const m of messages) {
-      m.kind = m.is_self ? "out" : (isMention(m, ident.self_id, names0) ? "mention" : "fyi");
+      m.kind = m.is_self ? "out" : (isMention(m, selfIds, names0) ? "mention" : "fyi");
     }
     if (!review && !readOnly) {
       this.process(chat, messages, { baseline, platform: chat.platform, advance: true });
@@ -2014,12 +2037,13 @@ export class Poller {
           if (!r.ok) {
             error = String(r.error || "at_me_failed").slice(0, 200);
           } else {
-            const ident = this.identity.feishu || await this.whoami("feishu");
+            await this.whoami("feishu");
             const names = this.selfNames("feishu");
+            const selfIds = this.selfIds("feishu");
             const byChat = new Map();
             for (const m of r.items) {
               scanned += 1;
-              if (!isMention(m, ident.self_id, names)) continue;
+              if (!isMention(m, selfIds, names)) continue;
               if ((Number(m.ts_epoch) || 0) < floor) continue;
               const chat = this.state.getChat("feishu", m.chat_id);
               if (!chat || chat.kind !== "group") continue;
@@ -2059,13 +2083,14 @@ export class Poller {
             r = await this.im.adapter("dingtalk").fetchMessages(chat.chat_id, { limit: 10 });
           } catch { continue; }
           if (!r.ok) continue;
-          const ident = this.identity.dingtalk || await this.whoami("dingtalk");
+          await this.whoami("dingtalk");
+          const selfIds = this.selfIds("dingtalk");
           const names = this.selfNames("dingtalk");
           let newest = 0;
           for (const m of r.messages) {
             scanned += 1;
             const ts = Number(m.ts_epoch) || 0;
-            if (!isMention(m, ident.self_id, names) || ts < floor) continue;
+            if (!isMention(m, selfIds, names) || ts < floor) continue;
             if (ts <= (Number(chat.duty?.sweep_epoch) || 0)) continue;
             // 同上：手动停盯时刻之前的 @ 不重复分诊。
             const dismissed = Number(chat.duty?.decided_at) || 0;

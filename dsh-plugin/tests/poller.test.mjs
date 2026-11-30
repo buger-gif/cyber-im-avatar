@@ -133,6 +133,27 @@ test("first poll is baseline: caches latest, wakes nobody", async () => {
   ]);
 });
 
+test("dingtalk own messages match either userId or openDingTalkId", async () => {
+  const { state, poller, adapter, turns } = setup();
+  const chat = state.ensureChat("dingtalk", "cidrDM=", { name: "钉钉对象", kind: "p2p" });
+  chat.watching = true;
+  chat.last_epoch = T0;
+  chat.last_msg_id = "old";
+  adapter.self = {
+    ok: true, self_id: "user-1", self_ids: ["Dd_self", "user-1"], name: "本人",
+  };
+  adapter.messages = [
+    msg("m1", 1010, { sender_id: "Dd_self", sender_name: "本人" }),
+    msg("m2", 1011, { sender_id: "user-1", sender_name: "本人" }),
+  ];
+  const r = await poller.pollChat("dingtalk", "cidrDM=", { force: true });
+  assert.equal(r.new, 0);
+  assert.equal(turns.wakes.length, 0);
+  assert.deepEqual(chat.recent.map((m) => [m.msg_id, m.kind, m.state]), [
+    ["m2", "out", "replied"], ["m1", "out", "replied"],
+  ]);
+});
+
 test("new inbound message becomes pending and wakes once", async () => {
   const { state, poller, adapter, turns } = setup();
   const chat = state.ensureChat("feishu", "oc_dm", { name: "客户", kind: "p2p" });

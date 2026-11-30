@@ -2029,15 +2029,15 @@
     function modeSelect(c) {
       var cur = chatModeOf(c);
       var isGroup = c.kind === "group";
-      // 群口径不动：企微群读不到 @ 是既有已知限制；只有私聊的 @-only 是 0027 新加的，
-      // 判不了 @ 就置灰，不给一个永远不触发的开关。
-      var canMention = !(c.mentionable === false && !isGroup);
+      // 判不了 @ 就置灰，不给一个永远不触发的开关；企微群也只能选全部消息。
+      var canMention = c.mentionable !== false;
       var title = isGroup
         ? "关注程度：不盯=一条不拉；只盯 @我=只有 @你的消息唤醒 agent；" +
-          "全部消息=非 @ 也唤醒（只看不回、要你表态的进日报），@ 你照常回"
+          "全部消息=非 @ 也唤醒（只看不回、要你表态的进日报），@ 你照常回" +
+          (canMention ? "" : "。该平台读不到 @，群只能按全部消息")
         : "关注程度：不盯=一条不拉；只盯 @我=对方 @ 你（或正文写 @你的名字）才唤醒 agent，" +
           "其它消息只记知会；全部消息=每条新消息都唤醒" +
-          (canMention ? "" : "。该平台私聊读不到 @ 信息，只认 @ 用不了");
+          (canMention ? "" : "。该平台读不到 @ 信息，只认 @ 用不了");
       var sel = h("select", {
         class: "ims-select ims-mode", title: title,
         onchange: function (e) { setChatMode(c, e.target.value); }
@@ -2045,7 +2045,7 @@
         h("option", { value: "off", text: "不盯" }),
         h("option", {
           value: "mention", text: "只盯 @我", disabled: !canMention,
-          title: canMention ? "" : "该平台私聊读不到 @ 信息（没有 mentions，也拿不到你的显示名），这个模式不会触发"
+          title: canMention ? "" : "该平台读不到 @ 信息（没有 mentions，也拿不到你的显示名），这个模式不会触发"
         }),
         h("option", { value: "all", text: "全部消息" }));
       sel.value = cur;

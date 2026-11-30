@@ -140,18 +140,22 @@ export const ADAPTERS = {
   },
   wecom: {
     cli: "wecom-cli",
+    min_version: "1.3.4",
+    cmd_version: ["--version"],
     cmd_whoami: ["auth", "show"],
     self_id_regex: /Bot ID:\s*(\S+)/,
     cmd_list: ["chat", "messages", "list", "--chat-id", "{chat_id}",
       "--begin-time", "{begin_time}", "--end-time", "{end_time}"],
-    // 媒体命令参数未在本机实测；失败按“未适配”降级，不猜。可用 env.json overrides 改。
-    cmd_media: ["media", "download", "--media-id", "{media_id}", "--output", "{output}"],
+    // 消息媒体必须走 files get；media download 是上传后媒体，--output 写的是响应体。
+    cmd_media: ["message", "files", "get", "--media-id", "{media_id}",
+      "--output-dir", "{output_dir}"],
     cmd_send: ["message", "send", "--chat-id", "{chat_id}",
       "--msg-type", "text", "--text", "{text}"],
     cmd_search: ["contact", "users", "search", "--keywords", "{q}"],
     f_items: [["messages"], ["data", "messages"]],
     f_count: [["messages_count"], ["data", "messages_count"]],
     f_has_more: [["has_more"], ["data", "has_more"]],
+    f_next_cursor: [["next_cursor"], ["data", "next_cursor"]],
     f_msg_id_compose: [["send_time"], ["userid"], ["text", "content"]],
     f_sender: [["userid"], ["sender"], ["from", "userid"]],
     f_sender_name: [["user_name"], ["sender_name"]],
@@ -160,6 +164,10 @@ export const ADAPTERS = {
     f_type: [["msg_type"]],
     f_media_id: [["media_id"], ["image", "media_id"], ["file", "media_id"],
       ["voice", "media_id"], ["video", "media_id"]],
+    f_media_file_path: [["media_item", "file_path"], ["file_path"]],
+    f_media_file_name: [["media_item", "file_name"], ["file_name"]],
+    f_media_type: [["media_item", "media_type"], ["media_type"]],
+    f_media_content: [["media_item", "content"], ["content"]],
     f_chat_name: [["chat_name"]],
     f_chat_mode: [["chat_type"]],
     order: "asc",
@@ -167,14 +175,35 @@ export const ADAPTERS = {
   },
   dingtalk: {
     cli: "dws",
+    min_version: "1.0.70",
+    cmd_version: ["version"],
     // profile list 未登录时返回空数组，必须把「拿不到 ID」当未登录，不能吃缓存。
     cmd_whoami: ["profile", "list"],
+    // 本人 userId 与消息 senderId（openDingTalkId）可能是两个值；get-self 优先，
+    // 拿不到再用通讯录搜索按 userId 匹配。两条都只读、不需要用户确认。
+    cmd_self: ["contact", "user", "get-self"],
+    cmd_self_get: ["contact", "user", "get", "--ids", "{self}"],
     f_self_id: [["profiles", 0, "userId"], ["data", "profiles", 0, "userId"],
       ["current", "userId"]],
     f_self_name: [["profiles", 0, "name"], ["profiles", 0, "nick"], ["current", "name"]],
+    f_self_open_id: [["openDingTalkId"], ["openDingTalkID"], ["open_id"],
+      ["data", "openDingTalkId"], ["result", "openDingTalkId"],
+      ["result", 0, "openDingTalkId"], ["data", 0, "openDingTalkId"],
+      ["profile", "openDingTalkId"], ["user", "openDingTalkId"]],
     require_fresh_self: true,
     cmd_list: ["chat", "+chat-messages", "--group", "{chat_id}", "--limit", "{limit}"],
     cmd_list_user: ["chat", "+chat-messages", "--user", "{chat_id}", "--limit", "{limit}"],
+    cmd_list_open: ["chat", "+chat-messages", "--open-dingtalk-id", "{chat_id}",
+      "--limit", "{limit}"],
+    cmd_list_since: ["chat", "+chat-messages", "--group", "{chat_id}",
+      "--start", "{start}", "--end", "{end}", "--order", "desc",
+      "--page-all", "--page-limit", "{page_limit}"],
+    cmd_list_since_user: ["chat", "+chat-messages", "--user", "{chat_id}",
+      "--start", "{start}", "--end", "{end}", "--order", "desc",
+      "--page-all", "--page-limit", "{page_limit}"],
+    cmd_list_since_open: ["chat", "+chat-messages", "--open-dingtalk-id", "{chat_id}",
+      "--start", "{start}", "--end", "{end}", "--order", "desc",
+      "--page-all", "--page-limit", "{page_limit}"],
     cmd_chats: ["chat", "+recent-conversations"],
     f_chats: [["data", "conversations"], ["conversations"], ["items"], ["chats"]],
     f_chat_id: [["conversationId"], ["openConversationId"], ["chat_id"]],
@@ -183,6 +212,7 @@ export const ADAPTERS = {
     cmd_search: ["contact", "user", "search", "--query", "{q}"],
     f_search_items: [["result"], ["users"], ["data", "result"], ["data", "users"]],
     f_search_id: [["userId"], ["userid"], ["openDingTalkId"]],
+    f_search_open_id: [["openDingTalkId"], ["openId"], ["open_id"]],
     f_search_name: [["name"], ["nick"], ["displayName"]],
     // 钉钉单聊按 userId 读，会话列表里拿到的 conversationId 才走 --group。
     f_search_chat: [["userId"], ["userid"]],
@@ -193,13 +223,16 @@ export const ADAPTERS = {
       "--text", "{text}"],
     cmd_send_user: ["chat", "+messages-send", "--as", "user", "--user", "{chat_id}",
       "--text", "{text}"],
+    cmd_send_open: ["chat", "+messages-send", "--as", "user",
+      "--open-dingtalk-id", "{chat_id}", "--text", "{text}"],
     f_items: [["messages"], ["data", "messages"], ["result", "messages"]],
-    f_msg_id: [["messageId"], ["msgId"], ["message_id"], ["id"]],
+    f_complete: [["complete"], ["data", "complete"]],
+    f_msg_id: [["messageId"], ["openMessageId"], ["msgId"], ["message_id"], ["id"]],
     f_sender: [["senderId"], ["sender", "userId"], ["sender", "id"], ["sender"]],
     f_sender_name: [["senderName"], ["sender", "name"]],
     f_content: [["text", "content"], ["text"], ["content"]],
     f_time: [["createTime"], ["sendTime"], ["create_time"]],
-    f_type: [["msgType"], ["msgtype"], ["type"]],
+    f_type: [["messageType"], ["msgType"], ["msgtype"], ["type"]],
     f_mentions: [["mentions"], ["atUsers"]],
     order: "desc",
   },
@@ -310,9 +343,31 @@ export function parseTs(value) {
   return 0;
 }
 
-/** 钉钉会话 ID 形如 cidr…=（单聊 / 群都可能是它）；其它一律当 userId 走 --user。 */
+/** 钉钉目标形态：群会话 / 单聊 openDingTalkId / 通讯录 userId。 */
+export function dingtalkTarget(chatId) {
+  const s = String(chatId || "");
+  if (/^cidr/i.test(s)) return "group";
+  if (/^Dd/i.test(s)) return "open";
+  return "user";
+}
+
+/** 钉钉会话 ID 形如 cidr…=（单聊 / 群都可能是它）；其它走 --user / --open-dingtalk-id。 */
 export function dingtalkIsConversation(chatId) {
-  return /^cidr/i.test(String(chatId || ""));
+  return dingtalkTarget(chatId) === "group";
+}
+
+/** 语义化版本比较（只比数字段；-rc / build 后缀忽略）。 */
+export function versionAtLeast(actual, minimum) {
+  const parse = (v) => String(v || "").replace(/^v/i, "").split(/[+-]/)[0]
+    .split(".").map((n) => Number(n) || 0);
+  const a = parse(actual);
+  const b = parse(minimum);
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    const x = a[i] || 0;
+    const y = b[i] || 0;
+    if (x !== y) return x > y;
+  }
+  return true;
 }
 
 function isoWithOffset(d) {
@@ -734,9 +789,10 @@ export class Adapter {
   async downloadWecom(message, { dir, timeoutMs, media }) {
     const mediaId = mediaIdOf("wecom", message);
     if (!mediaId) return { ok: false, files: [], error: "missing_media_id" };
-    const stem = "dl-1";
+    try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); } catch { /* best effort */ }
+    const before = new Set(fs.readdirSync(dir).map(String));
     const res = await this.run(
-      this.argv(this.ad.cmd_media, { media_id: mediaId, output: stem }),
+      this.argv(this.ad.cmd_media, { media_id: mediaId, output_dir: "." }),
       Math.max(1, Number(timeoutMs) / 1000),
       { cwd: dir },
     );
@@ -745,36 +801,155 @@ export class Adapter {
       const unsupported = /unknown command|unrecognized|not found|no such|不支持/i.test(raw);
       return { ok: false, files: [], unsupported, error: redact(raw, 200) };
     }
-    const saved = dig(res.json, [["data", "saved_path"], ["saved_path"], ["path"]]) || stem;
-    const src = findOutput(dir, stem, saved);
+    const item = dig(res.json, [["media_item"], ["data", "media_item"], ["file"]]) || res.json || {};
+    const saved = String(dig(item, this.ad.f_media_file_path)
+      || dig(res.json, this.ad.f_media_file_path) || "");
+    let src = "";
+    if (saved) {
+      src = resolveInside(dir, saved);
+      if (!src && path.isAbsolute(saved) && fs.existsSync(saved) && fs.statSync(saved).isFile()) {
+        src = saved;
+      }
+    }
+    if (!src) {
+      const newest = fs.readdirSync(dir)
+        .filter((n) => !before.has(n))
+        .map((n) => path.join(dir, n))
+        .filter((p) => { try { return fs.statSync(p).isFile(); } catch { return false; } })
+        .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+      if (newest) src = newest;
+    }
+    // 短内容可能只给 base64；按媒体文件名落盘，不把响应 JSON 当附件。
+    if (!src) {
+      const b64 = String(dig(item, this.ad.f_media_content)
+        || dig(res.json, this.ad.f_media_content) || "");
+      if (b64) {
+        const name = String(dig(item, this.ad.f_media_file_name)
+          || dig(res.json, this.ad.f_media_file_name) || "media.bin");
+        const target = path.join(dir, "media.bin");
+        fs.writeFileSync(target, Buffer.from(b64, "base64"), { mode: 0o600 });
+        src = target;
+      }
+    }
     if (!src) return { ok: false, files: [], error: "no_file" };
-    const kind = kindForType(message.msg_type);
-    let name = String(message.file_name || message.filename || path.basename(src));
-    if (!path.extname(name) && path.extname(src)) name += path.extname(src);
-    const dest = media.keep(dir, src, name || `${kind}${path.extname(src)}`);
+    const kind = kindForType(String(dig(item, this.ad.f_media_type)
+      || dig(res.json, this.ad.f_media_type) || message.msg_type || ""));
+    const name = String(dig(item, this.ad.f_media_file_name)
+      || dig(res.json, this.ad.f_media_file_name)
+      || message.file_name || message.filename || path.basename(src));
+    const finalName = path.extname(name) || !path.extname(src) ? name : `${name}${path.extname(src)}`;
+    const dest = media.keep(dir, src, finalName || `${kind}${path.extname(src)}`);
     return { ok: true, files: [{ path: dest, kind, name: path.basename(dest) }], error: "" };
   }
 
+  /**
+   * CLI 最低版本检查。新命令按目标版本写，旧版会 unknown flag；提前给一句人话，
+   * 比让 whoami 过了、每条消息都失败要好。结果按适配器实例缓存。
+   */
+  async checkVersion() {
+    const min = String(this.ad.min_version || "");
+    if (!min) return { ok: true, version: "", min: "" };
+    if (this._version) return this._version;
+    const { rc, raw } = await this.run(this.ad.cmd_version || ["--version"], 20);
+    const m = /(\d+\.\d+\.\d+)/.exec(String(raw || ""));
+    const version = m ? m[1] : "";
+    const ok = rc === 0 && !!version && versionAtLeast(version, min);
+    this._version = {
+      ok, version, min,
+      detail: ok ? "" : (version
+        ? `${this.ad.cli} 版本过低：${version}，需要 >= ${min}`
+        : `${this.ad.cli} 版本未知（rc=${rc}），需要 >= ${min}；先确认已安装并可执行`),
+    };
+    return this._version;
+  }
+
+  /**
+   * 钉钉双 ID：`profile list` 的 userId 不一定是消息 senderId（可能是 Dd…）。
+   * 先问 get-self，再按 userId 反查通讯录；都拿不到就只返回 userId，由上层决定是否暂停。
+   */
+  async dingtalkOpenId(selfId, name) {
+    const id = String(selfId || "");
+    if (!id) return "";
+    const fromJson = (json) => String(dig(json, this.ad.f_self_open_id) || "");
+    if (this.ad.cmd_self) {
+      const r = await this.run(this.argv(this.ad.cmd_self, {}), 20);
+      if (r.rc === 0 && r.json) {
+        const got = fromJson(r.json);
+        if (got) return got;
+      }
+    }
+    if (this.ad.cmd_self_get) {
+      const r = await this.run(this.argv(this.ad.cmd_self_get, { self: id }), 20);
+      if (r.rc === 0 && r.json) {
+        const got = fromJson(r.json);
+        if (got) return got;
+      }
+    }
+    if (name && this.ad.cmd_search) {
+      const r = await this.run(this.argv(this.ad.cmd_search, { q: String(name) }), 20);
+      if (r.rc === 0 && r.json) {
+        const items = dig(r.json, this.ad.f_search_items);
+        for (const u of (Array.isArray(items) ? items : [])) {
+          const uid = String(dig(u, [["userId"], ["userid"]]) || "");
+          if (uid !== id) continue;
+          const got = String(dig(u, this.ad.f_search_open_id) || "");
+          if (got) return got;
+        }
+      }
+    }
+    return "";
+  }
+
   async whoami() {
+    const ver = await this.checkVersion();
+    if (!ver.ok) {
+      return {
+        ok: false, self_id: null, self_ids: [], name: null,
+        detail: ver.detail || `${this.ad.cli} 版本过低，需要 >= ${ver.min}`,
+      };
+    }
     const cached = this.env?.platforms?.[this.platform] || {};
     let selfId = cached.self_id || "";
+    let openId = String(cached.open_id || "");
     let name = null;
     const { rc, json, raw } = await this.run(this.ad.cmd_whoami);
     if (rc === 0 && json) {
       const fresh = dig(json, this.ad.f_self_id);
       // 钉钉未登录时 profile list 返回空数组：不能拿缓存 self_id 冒充已登录。
       if (this.ad.require_fresh_self && !fresh) {
-        return { ok: false, self_id: null, name, detail: redact(raw || "未登录", 300) };
+        return { ok: false, self_id: null, self_ids: [], name, detail: redact(raw || "未登录", 300) };
       }
       selfId = fresh || selfId;
       name = dig(json, this.ad.f_self_name) || null;
+      if (this.platform === "dingtalk" && selfId && !openId) {
+        if (this._openIdFor === String(selfId)) openId = this._openIdValue || "";
+        else openId = await this.dingtalkOpenId(selfId, name);
+        if (openId) {
+          this._openIdFor = String(selfId);
+          this._openIdValue = openId;
+        }
+      }
       const tok = dig(json, this.ad.f_token_status);
-      return { ok: true, self_id: selfId, name, detail: tok ? `token=${tok}` : "" };
+      return {
+        ok: true, self_id: selfId,
+        self_ids: [...new Set([openId, selfId].map(String).filter(Boolean))],
+        open_id: openId,
+        name, detail: tok ? `token=${tok}` : "",
+      };
     }
     const pat = this.ad.self_id_regex;
     const m = pat && raw ? pat.exec(raw) : null;
-    if (m) return { ok: true, self_id: m[1], name, detail: "text-mode" };
-    return { ok: false, self_id: selfId || null, name, detail: redact(raw || "未登录", 300) };
+    if (m) {
+      return {
+        ok: true, self_id: m[1], self_ids: [m[1]], open_id: "",
+        name, detail: "text-mode",
+      };
+    }
+    return {
+      ok: false, self_id: selfId || null,
+      self_ids: [...new Set([openId, selfId].map(String).filter(Boolean))],
+      open_id: openId, name, detail: redact(raw || "未登录", 300),
+    };
   }
 
   /** 该平台是否支持账号级消息流（一条搜索覆盖多个会话）：目前只有飞书。 */
@@ -903,7 +1078,9 @@ export class Adapter {
    * 飞书看 `meta.pagination.complete`，企微 / 钉钉看 `has_more`；都没有就是 null（未知）。
    */
   parseListResult(json, raw) {
-    if (!json || json.ok === false) {
+    const envelopeError = !!(json && json.error && typeof json.error === "object"
+      && !Array.isArray(json.error));
+    if (!json || json.ok === false || envelopeError) {
       const err = describeCliError(raw);
       return {
         ok: false, messages: [], complete: null, error: err.summary,
@@ -941,8 +1118,10 @@ export class Adapter {
     let tmpl = this.ad.cmd_list;
     if (this.platform === "feishu" && id.startsWith("ou_") && this.ad.cmd_list_user) {
       tmpl = this.ad.cmd_list_user;
-    } else if (this.platform === "dingtalk" && !dingtalkIsConversation(id) && this.ad.cmd_list_user) {
-      tmpl = this.ad.cmd_list_user;
+    } else if (this.platform === "dingtalk") {
+      const target = dingtalkTarget(id);
+      if (target === "open" && this.ad.cmd_list_open) tmpl = this.ad.cmd_list_open;
+      else if (target === "user" && this.ad.cmd_list_user) tmpl = this.ad.cmd_list_user;
     }
     const { rc, json, raw } = await this.runRead(this.argv(tmpl, kw));
     if (rc !== 0 || !json) {
@@ -964,6 +1143,7 @@ export class Adapter {
     const id = String(chatId || "");
     const endSec = Number(until) || Date.now() / 1000;
     const startSec = Math.max(0, (Number(since) || 0) - 2);
+    const pageLimit = String(Math.max(1, Math.min(Number(maxPages) || 3, 20)));
     if (this.platform === "feishu" && this.ad.cmd_list_since) {
       const tmpl = id.startsWith("ou_") && this.ad.cmd_list_since_user
         ? this.ad.cmd_list_since_user : this.ad.cmd_list_since;
@@ -971,7 +1151,7 @@ export class Adapter {
         chat_id: id,
         start: isoWithOffset(new Date(startSec * 1000)),
         end: isoWithOffset(new Date(endSec * 1000)),
-        page_limit: String(Math.max(1, Math.min(Number(maxPages) || 3, 20))),
+        page_limit: pageLimit,
       });
       const { rc, json, raw } = await this.runRead(args);
       if (rc !== 0 || !json) {
@@ -983,20 +1163,85 @@ export class Adapter {
       }
       return this.parseListResult(json, raw);
     }
-    if (this.platform === "wecom") {
-      const kw = {
-        chat_id: id, begin_time: fmtLocal(new Date(startSec * 1000)),
-        end_time: fmtLocal(new Date(endSec * 1000)),
-      };
-      const { rc, json, raw } = await this.runRead(this.argv(this.ad.cmd_list, kw));
-      if (rc !== 0 || !json) {
+    if (this.platform === "dingtalk" && this.ad.cmd_list_since) {
+      const target = dingtalkTarget(id);
+      const tmpl = target === "open" && this.ad.cmd_list_since_open
+        ? this.ad.cmd_list_since_open
+        : (target === "user" && this.ad.cmd_list_since_user
+          ? this.ad.cmd_list_since_user : this.ad.cmd_list_since);
+      const args = this.argv(tmpl, {
+        chat_id: id,
+        start: isoWithOffset(new Date(startSec * 1000)),
+        end: isoWithOffset(new Date(endSec * 1000)),
+        page_limit: pageLimit,
+      });
+      const { rc, json, raw } = await this.runRead(args, 60);
+      if (!json || (rc !== 0 && rc !== 7)) {
         const err = describeCliError(raw || `rc=${rc}`);
         return {
           ok: false, messages: [], complete: null, error: err.summary,
           error_detail: redact(raw || `rc=${rc}`),
         };
       }
-      return this.parseListResult(json, raw);
+      const parsed = this.parseListResult(json, raw);
+      if (!parsed.ok) return parsed;
+      // rc=7 是 dws 的部分成功：保留已读消息，明确标记窗口不完整。
+      if (rc === 7) {
+        return {
+          ...parsed, complete: false,
+          error_detail: `部分失败 rc=7：${redact(raw, 500)}`,
+        };
+      }
+      return parsed;
+    }
+    if (this.platform === "wecom") {
+      const kwBase = {
+        chat_id: id,
+        begin_time: fmtLocal(new Date(startSec * 1000)),
+        end_time: fmtLocal(new Date(endSec * 1000)),
+      };
+      const all = [];
+      let cursor = "";
+      let complete = false;
+      let detail = "";
+      let sawPage = false;
+      for (let i = 0; i < Number(pageLimit); i += 1) {
+        const args = this.argv(this.ad.cmd_list, kwBase);
+        if (cursor) args.push("--cursor", cursor);
+        const { rc, json, raw } = await this.runRead(args);
+        if (rc !== 0 || !json) {
+          detail = redact(raw || `rc=${rc}`, 300);
+          if (!sawPage) {
+            const err = describeCliError(raw || `rc=${rc}`);
+            return {
+              ok: false, messages: [], complete: null, error: err.summary,
+              error_detail: redact(raw || `rc=${rc}`),
+            };
+          }
+          break;
+        }
+        const parsed = this.parseListResult(json, raw);
+        if (!parsed.ok) {
+          detail = parsed.error_detail || parsed.error || "SCHEMA_MISMATCH";
+          if (!sawPage) return parsed;
+          break;
+        }
+        sawPage = true;
+        all.push(...parsed.messages);
+        const more = dig(json, this.ad.f_has_more) === true;
+        const next = String(dig(json, this.ad.f_next_cursor) || "");
+        if (!more) { complete = true; break; }
+        if (!next || next === cursor) { detail = "cursor_missing"; break; }
+        cursor = next;
+      }
+      if (sawPage && !complete && !detail) detail = "page_budget";
+      // 每页内部可能倒序；合并后按消息时间升序，交给上层统一分类。
+      const merged = [...new Map(all.map((m) => [String(m.msg_id), m])).values()]
+        .sort((a, b) => (Number(a.ts_epoch) || 0) - (Number(b.ts_epoch) || 0));
+      return {
+        ok: true, messages: merged, complete, error: "",
+        error_detail: complete ? "" : detail,
+      };
     }
     return {
       ok: false, unsupported: true, messages: [], complete: null,
@@ -1052,20 +1297,27 @@ export class Adapter {
   }
 
   norm(it) {
+    const mtype = String(dig(it, this.ad.f_type) || "text").toLowerCase();
+    const rawContent = String(dig(it, this.ad.f_content) || "");
+    const fingerprint = (parts) => "fp_" + crypto.createHash("md5")
+      .update(parts.map((v) => (v == null ? "" : String(v))).join("|"))
+      .digest("hex").slice(0, 16);
     let mid = dig(it, this.ad.f_msg_id);
+    if (!mid && this.platform === "wecom") {
+      // 企微没有消息 ID：正文用旧指纹，媒体把类型 + media_id 纳入，避免同秒两条图片碰撞。
+      const base = [dig(it, this.ad.f_time), dig(it, this.ad.f_sender)];
+      const media = String(dig(it, this.ad.f_media_id) || "");
+      mid = fingerprint(mtype === "text" && !media
+        ? [...base, rawContent]
+        : [...base, mtype, media, rawContent]);
+    }
     if (!mid) {
       const comp = this.ad.f_msg_id_compose;
       if (comp) {
-        const parts = comp.map((p) => {
-          const v = dig(it, Array.isArray(p) ? p : [p]);
-          return v == null ? "" : String(v);
-        });
-        mid = "fp_" + crypto.createHash("md5").update(parts.join("|")).digest("hex").slice(0, 16);
+        mid = fingerprint(comp.map((p) => dig(it, Array.isArray(p) ? p : [p])));
       }
     }
     if (!mid) return null;
-    const mtype = String(dig(it, this.ad.f_type) || "text").toLowerCase();
-    const rawContent = String(dig(it, this.ad.f_content) || "");
     const ts = String(dig(it, this.ad.f_time) || "");
     const msg = {
       msg_id: String(mid),
@@ -1209,8 +1461,11 @@ export class Adapter {
     if (this.platform === "wecom") {
       args = this.argv(this.ad.cmd_send, { chat_id: chatId, text: JSON.stringify({ content: text }) });
     } else if (this.platform === "dingtalk") {
-      const tmpl = dingtalkIsConversation(chatId)
-        ? this.ad.cmd_send : (this.ad.cmd_send_user || this.ad.cmd_send);
+      const target = dingtalkTarget(chatId);
+      const tmpl = target === "open" && this.ad.cmd_send_open
+        ? this.ad.cmd_send_open
+        : (target === "user" && this.ad.cmd_send_user
+          ? this.ad.cmd_send_user : this.ad.cmd_send);
       args = this.argv(tmpl, { chat_id: chatId, text });
     } else if (String(chatId).startsWith("ou_") && this.ad.cmd_send_user) {
       args = this.argv(this.ad.cmd_send_user, { chat_id: chatId, text });
@@ -1340,19 +1595,21 @@ function atToken(content, name) {
 }
 
 export function isMention(msg, selfId, selfNames) {
-  const uid = String(selfId || "");
+  const uids = (Array.isArray(selfId) ? selfId : [selfId])
+    .map((v) => String(v || "")).filter(Boolean);
   const names = (selfNames || []).map((n) => String(n || "")).filter(Boolean);
   const mentions = (msg?.mentions || []).filter((m) => m && typeof m === "object");
   if (mentions.length) {
     // 有结构化 mentions 时只认 ID：别人 @“张三丰”不能被当成 @“张三”。
-    if (uid) {
+    if (uids.length) {
       for (const mt of mentions) {
         const mid = mt.id;
         const cands = [
           typeof mid === "object" ? mid?.open_id : mid,
           mid?.user_id, mid?.union_id, mt.open_id, mt.user_id, mt.union_id, mt.key,
+          mt.openDingTalkId, mt.open_ding_talk_id,
         ];
-        if (cands.some((c) => c && String(c) === uid)) return true;
+        if (cands.some((c) => c && uids.includes(String(c)))) return true;
       }
       return false;
     }
