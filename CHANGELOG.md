@@ -1,5 +1,31 @@
 # Changelog
 
+## 未发布
+
+### 企微 / 钉钉适配补齐（spec 0067）
+
+- **钉钉双 ID**：`profile list` 的 userId 与消息 `senderId`（常为 `Dd…` openDingTalkId）
+  分开保存，`get-self` → `contact user get` → 通讯录搜索逐级补全；`self_ids` 任一命中即本人，
+  不再把本人消息当对方。发送按 `cidr…=` / `Dd…` / userId 三种目标分别走
+  `--chat-id` / `--open-dingtalk-id` / `--user`。
+- **钉钉 1.0.70 能力**：会话列表换 `+chat-list --types group,p2p`；区间读加
+  `--start/--end --page-all` 与 `complete` / `rc=7` 部分成功；新增 `+at-me`、
+  `+search-msg`、`+chat-members-list`、`+messages-mget --download-resources`、
+  `+messages-add-emoji`；`quotedMessage` 直接进引用；快车道改为按平台各一条
+  `+search-msg`，状态落 `runtime.streams.<platform>`；启动指令扫描覆盖钉钉。
+- **企微正确性**：时间窗按 `next_cursor` 翻页并如实返回 `complete`；消息媒体改走
+  `message files get --output-dir`，解析 `media_item.file_path/file_name/media_type`；
+  群 `mention` 不再空转，加入值守即落到「全部消息」并给提示；媒体指纹加 `msg_type` +
+  `media_id`；新增最近 7 天活跃群列表 `chat groups list`，面板可按群名本地过滤。
+- **版本门槛**：钉钉 `dws >= 1.0.70`、企微 `wecom-cli >= 1.3.4`；低于门槛
+  `whoami()` 直接给可读错误并暂停该平台，`doctor.py` 增加 `version_min` 体检。
+- **兼容**：`state.json` 新增 `desk.baselines.<platform>` 与
+  `runtime.streams.<platform>`；飞书旧 `baseline_at/full_baseline_at/baseline_group_ids`
+  与 `runtime.stream` 继续作为别名，不需要迁移脚本。
+- **诚实边界**：钉钉 `+at-me` / `+search-msg` 依赖消息搜索权益；企微仍没有
+  mentions / 引用 / 表情 / 卡片 / 成员列表，群只能「全部消息」。真机字段与授权差异
+  仍需按 `references/` 的 probe 流程复核，未实测的部分不写成已支持。
+
 ## 0.28.0 — 2026-11-27
 
 ### 0.28.0：刷屏不再漏 @，值守请求量降到约 1/7

@@ -5,7 +5,7 @@
 
 ## 更新时间
 
-2026-11-27（0067 适配补齐方案待评审；0065 / 0066 已实施并归档；0.28.0 已发布，npm latest；真机复核挂账）
+2026-11-30（0067 适配补齐实施中：P0 / 钉钉 1.0.70 parity / 企微可用子集已写，自动测试 486 绿；真机复核挂账）
 
 ## 最近批次
 
@@ -29,7 +29,7 @@
 | 2026-11-24 | 分身值守筛选（0058，已归档，真机已验）：「值守中」列表加名称搜索 + 状态 chips（处理中 / 上轮失败 / 待回）+ 平台下拉 + facet 计数与「命中 N / 总 M」+ 空态复位；沿 0054 的 `filterBar`，卡片建一次只按条件挂载；纯前端、不改接口 | `dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`docs/specs/archive/0058-分身值守筛选.md` |
 | 2026-11-24 | 人员承诺边界（0056，已归档，真机已验）：只拦本人到场 / 拍板（参会、约时间、出差、签字、付款、授权、接受风险）；查证 / 复测 / 修复 / 文档 / 解释 / 催办由分身直接做，不再进 P1 | `SKILL.md`、`dsh-plugin/lib/turns.js`、`dsh-plugin/lib/duty.js`、`docs/specs/archive/0056-人员承诺边界.md` |
 | 2026-11-24 | 值守自动退役（0057，已归档，真机已验）：连续 7 天无命中自动 `retired`；`duty.last_hit_at` + `duty.retire_after_days`；待回 / 在飞 / trial 不动；群新 @ 重新分诊 | `dsh-plugin/lib/{state,duty,poller}.js`、`dsh-plugin/web/panel.js`、契约 01/02/03、`docs/specs/archive/0057-值守自动退役.md` |
-| 2026-11-23 | 0.25.0 发布：0052 / 0053 / 0054 进版；Trusted Publishing 成功（run 45140421056，3m30s）；npm latest 0.25.0（08:42:54Z，tarball 200）；tag `v0.25.0`；市场索引指向 0.25.0 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、[run 45140421056](https://github.com/buger-gif/cyber-im-avatar/actions/runs/45140421056) |
+| 2026-11-30 | 企微 / 钉钉适配补齐（0067，实施中）：钉钉双 ID + 三种目标路由；`+chat-list` / `+at-me` / `+chat-members-list` / `+search-msg` / mget 媒体 / reaction / 引用；企微 cursor 读、`message files get`、群全部消息、`chat groups list`；`desk.baselines.<platform>` 与 `runtime.streams.<platform>`；版本门槛进 whoami / doctor | `dsh-plugin/lib/{im,poller,app,command,turns,state}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`references/wecom.md`、`references/dingtalk.md`、契约 01/02/03、`docs/specs/active/0067-企微与钉钉适配补齐.md` |
 | 2026-11-23 | 服务对象筛选与搜索（0054，已归档，真机已验）：群聊 / 人物两段各加名称搜索 + 状态 chips + 平台下拉 + facet 计数；空态可一键复位；纯前端、不改接口 | `dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`docs/specs/archive/0054-服务对象筛选与搜索.md`、`CHANGELOG.md` |
 | 2026-11-23 | 文档收敛（0055）：16 个已实现 spec + plan 归档；active 上限 2、plan 按需、目标版本闸进 `verify_docs` | `docs/specs/README.md`、`docs/AGENTS.md §4`、`scripts/verify_docs.py`、`docs/specs/archive/README.md` |
 | 2026-11-23 | 引用消息进载荷（0053，已归档，真机已验）：飞书 `reply_to` + `+messages-mget` 补原文，载荷加 `↪ 引用` 行；取不到明说；企微 / 钉钉不接 | `dsh-plugin/lib/{im,state,poller,turns}.js`、契约 01/02、`docs/specs/archive/0053-引用消息进载荷.md` |
@@ -38,9 +38,9 @@
 
 ## 当前断点
 
-- **active：0067「企微与钉钉适配补齐」待实施**（含 plan：P0 四项 + 钉钉 1.0.70 parity + 企微可用子集）；0065 /
-  0066 已归档（账号流 + 10 分钟触发窗 + `seen` 去重 + 慢车道对账，请求 34/分钟 → 5/分钟），
-  自动测试全绿，真机复核挂账（见下）；下一个号 0068，上限 2。
+- **0067 已归档（已验收）**：P0（双 ID / 目标路由 / cursor / 媒体 / 群模式 / 版本门槛）、
+  钉钉 1.0.70 parity（列表 / 区间 / @我 / 搜索 / 成员 / 引用 / 媒体 / 回执 / 账号流 /
+  启动扫描）、企微可用子集（最近群 / 全部消息 / 媒体）已写；自动测试 488 绿，真机字段与授权差异挂账；active 空，下一个号 0068。
 - **0.28.0 已发布**：npm latest 0.28.0、tag `v0.28.0`，Trusted Publishing run
   [45968255845](https://github.com/buger-gif/cyber-im-avatar/actions/runs/45968255845) 成功；市场索引已指向 0.28.0。
 - **中断卡死兜底已落地**：0063 在隔离的 DSH 0.2.2-rc.5 宿主 + 模拟网关实测——关闭开关时复现

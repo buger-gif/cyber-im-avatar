@@ -72,3 +72,4 @@
 | 0064 | 面板认 DSH 会话 | 0.27.1 | 桌面壳只在宿主启动时取一次 index 注入快照，插件热重载换 token 后已打开面板全部 401、刷新也拿回旧 token；面板鉴权除本进程 token 外认 DSH 签名会话（`connection.requestRejection`，回环 / Host / Origin 门不变），热重载 / 宿主重启后不用刷新；401 文案去掉 ⌘R；真机已验：重载后页面未刷新，15:59:38 `/api/status` 走 DSH 会话通过 |
 | 0065 | 刷屏不漏命中 | 0.28.0 | 快车道从逐会话尾部采样改为一条账号级消息流（`+messages-search` 按值守会话收窄 + 时间窗），命中进 `delivered_at` 待投集合，只有载荷写进会话才落标记；慢车道改为每 10 分钟区间对账补漏，截断 / 失败都有显式降级与缺口记账；请求 34→5 次/分钟，触发仍 60 秒 |
 | 0066 | 触发时间窗与去重记录 | 0.28.0 | 自动触发只处理最近 10 分钟，窗口外记 `skip=out-of-window` 不建会话；`seen` 持久记录 + 老 state 用 `recent` 播种，重读 / 重载不重复触发；区间读与流最多回看 10 分钟，全局每分钟最多 5 个会话兜底 |
+| 0067 | 企微与钉钉适配补齐 | 0.29.0（待发布） | 钉钉 1.0.70：双 ID / 三种目标路由 / `+chat-list` / `+at-me` / `+search-msg` / 成员数 / mget 媒体 / 表情回执 / 引用 / 分平台账号流；企微：cursor 读、`message files get`、最近群列表、群全部消息；`desk.baselines.<platform>` 与 `runtime.streams.<platform>`；版本门槛进 whoami / doctor；真机字段与授权差异挂账 |

@@ -108,54 +108,53 @@ Markdown，都不在 `state.json` 里。**群两层，单聊一份**：
 
 ## 值守分诊：一次发现，@ 才重判
 
-- 第一次成功刷会话列表只建 `desk.baseline_at`；那一刻已在的群是**存量**，之后不读、不分诊、
-  不清查。首轮/0.18.0 升级会做一次**完整分页**（`desk.full_baseline_at`），把第一页之后的旧群
-  也先登记成存量；否则旧群今天才出现会被误当新群。基线之后真正新出现的群才进 `chats[].duty`，
-  第一次判一次；之后只有**新的个人 @** 才判第二次；没有 @ 不跑模型。已经在值守的群 @ 直接进群会话。
-- 飞书用 `im +messages-search --is-at-me --chat-type group` 直接拉跨群 @我，一条搜索取代
-  逐群扫；`--is-at-me` 会带 @all/@everyone，插件必须再用 `isMention` 过滤。钉钉没有 @我
-  搜索，退回逐新群；企微没有 mentions，不扫。细节与缺口见 `references/feishu.md`。
+- 第一次成功刷会话列表按平台建 `desk.baselines.<platform>`；那一刻已在的群是**存量**，之后不读、
+  不分诊、不清查。首轮/0.18.0 升级会做一次**完整分页**，把第一页之后的旧群也先登记成存量；
+  否则旧群今天才出现会被误当新群。钉钉不借用飞书的基线。基线之后真正新出现的群才进
+  `chats[].duty`，第一次判一次；之后只有**新的个人 @** 才判第二次；没有 @ 不跑模型。
+- 飞书用 `im +messages-search --is-at-me --chat-type group` 拉跨群 @我，`--is-at-me` 会带
+  @all/@everyone，插件必须再用 `isMention` 过滤。钉钉用 `chat +at-me --days`，服务端已按个人
+  @ 过滤（结果带 `server_at_me`），本地仍按时间窗裁剪；企微没有 mentions，不扫。
 - 判定不放在群会话：cwd 固定 `<state.dir>/duty/`，每次判断**新建值守台会话**（一次性、无历史），
   只写 `decisions/<event_id>.json`；插件校验后执行。`policy.md` 在插件安装/启动时写入初始版本
   （缺/空才补，已有内容不覆盖），agent 可自行维护。旧值守台会话留在 DSH 历史，不删。
   群会话仍在原工作区。
 - 自动开监听一律 `mention`；`duty.max_group_members`（默认 10，只数人）是硬门：超过或
   人数未知只能 `ignore`，手动可强制。**自动路径在起值守台会话前先查人数**，超限/未知直接
-  ignore，不拉消息、不花 token。已经在值班的群后来变大不自动停。常见原因：
-  DingTalk/WeCom 没有成员列表，自动只能忽略；飞书 `truncations[]` 也按未知。
+  ignore，不拉消息、不花 token。已经在值班的群后来变大不自动停。飞书看 `truncations[]`，
+  钉钉看 `counts.users` + `buckets.users.complete`，企微没有成员列表，自动只能忽略。
 
 ## IM 启动指令：自 @ + 关键词
 
 - 本人 @ 自己且正文含 `config.command.start_keyword`（默认「启动」）时，插件在当前会话
   启动值班：写入 `watching/target/timer`、固化发送方式、按加入默认落工作区，再开一场
   开场 turn。命中关键词的这条 `cmd` 被开关消费，不再作为普通指令交给 agent。
-- 已值守会话在快车道下一轮识别；未值守的飞书会话由 `maybeCommandScan` 每分钟一条
-  `+messages-search --sender <本人> --at-chatter-ids <本人>` 覆盖 p2p / group（含存量群），
-  本地再用 `isMention` 与关键词复核。结果写 `chats[].command`；同一 `msg_id` 幂等。
+- 已值守会话在快车道下一轮识别；未值守的飞书 / 钉钉会话由 `maybeCommandScan` 每分钟各发一条
+  搜索覆盖 p2p / group（含存量群），本地再用 `isMention` 与关键词复核。钉钉用
+  `+search-msg --senders --at-ids`，服务端结果带 `server_at_me`；同一 `msg_id` 幂等。
 - 同一 `platform:chat_id` 只允许一个值班：已有 `dsh_session` → `already`，正在启动 →
-  本次不重复启动；`watching` 但绑定为空只补开。企微 / 钉钉没有跨会话搜索，只在已值守
-  会话里即时识别。
+  本次不重复启动；`watching` 但绑定为空只补开。企微没有跨会话搜索，只在已值守会话里即时识别。
 - 启动成功后插件在该会话回一条 `config.command.reply_text`（默认开，空 = 不发）：只认
   `started`，`already / blocked / failed` 不发；失败只写 `chats[].command.reply`，不回滚值班。
-- 成本：飞书每分钟 1 条窄搜索（本人发送 + @本人，关键词本地复核；只取一页），不逐会话轮询；搜索失败
-  只记 `lastCommandScan`，不影响轮询。
+- 成本：飞书 / 钉钉每分钟各 1 条窄搜索（本人发送 + @本人，关键词本地复核；只取一页），
+  不逐会话轮询；搜索失败只记 `lastCommandScan`，不影响轮询。
 
 ## 拉取节奏：快慢两条车道，三条按需路径
 
 | 路径 | 触发 | 冷却 | 额外约束 |
 | --- | --- | --- | --- |
-| 快车道 | 每 `fast_sec`（默认 60 秒，`0` 关） | `cooldown_sec` | 飞书发**一条**账号级消息流（`+messages-search` + 值守会话列表），其它平台逐会话区间读；不刷会话列表 |
+| 快车道 | 每 `fast_sec`（默认 60 秒，`0` 关） | `cooldown_sec` | 飞书 / 钉钉各发**一条**账号级消息流（按值守会话列表收窄），其它平台逐会话区间读；不刷会话列表 |
 | 慢车道 | 每 `interval_min`（≥10 分钟） | — | `whoami` + 刷会话列表（发现新会话）+ **对账**：按 `verified_at` 轮转做区间完整读（每轮最多 30 个），补流漏掉的 |
 | 点开会话 | 面板进详情 | 20 秒 | **只读**：补拉/分类，不唤醒、不推进游标 |
 | 手动 | 「立即拉一轮」/ 单会话「拉一次」 | 20 秒 | 整轮/单会话都进 `last_result`，不绕过冷却 |
 | post-turn | turn 成功后 | 无 | 唯一 `force` 例外，用来闭合 agent 刚发出的消息 |
 
 **为什么快车道是一条流**（spec 0065）：逐会话采样成本跟会话数成正比，且「窗口就是全部」——
-刷屏超过 10 条就漏 @。飞书 `+messages-search` 只给时间窗与 `--chat-id` 列表，一次返回这些会话
-的全部新消息（p2p / group / topic / 卡片，带 `has_more`），请求从 O(会话数) 降到 O(1)。
+刷屏超过 10 条就漏 @。飞书 `+messages-search` / 钉钉 `+search-msg` 都只给时间窗与 `--chat-id`
+列表，一次返回这些会话的新消息（带 `complete` / `has_more`），请求从 O(会话数) 降到 O(1)。
 
 漏读的兜底：慢车道每 10 分钟做区间完整读（`complete`）补投，重叠区间靠 `seen` 环去重；截断追加
-一次 `--is-at-me` 只兜 @，流失败当轮降级为逐会话区间读；企微 / 钉钉保持区间读 / 采样。**触发
+一次 `--is-at-me` / `+at-me` 只兜 @，流失败当轮降级为逐会话区间读；企微保持区间读 / 采样。**触发
 时间窗是硬边界**：只处理最近 10 分钟、不回溯 `last_epoch` 之前的历史；窗口外只留
 `skip="out-of-window"` 记录，不进批次、不建会话。`seen`（50 个 ID）是触发过的持久记录，重载 /
 重读靠它去重、老 state 用 `recent` 播种；区间读同样只回看 10 分钟，更早记 `gap`。
@@ -195,7 +194,8 @@ Markdown，都不在 `state.json` 里。**群两层，单聊一份**：
 
 只在**命中唤醒**时取本批待回消息的媒体，定时轮/点开/fyi/out 都不下载。
 `im.js` 的 `MEDIA_ADAPTERS` 决定适配类型：飞书 image/file/audio/media/post，
-企微 image/file/voice/video；sticker 只标 `[表情]`，其余类型在 prompt 标“未适配”。
+企微 image/file/voice/video，钉钉 image/file/audio/video；sticker 只标 `[表情]`，
+其余类型在 prompt 标“未适配”。
 
 - 图片下载后经 `attachments.admitPromptContent()` 变成 DSH image block，随 user message
   交付；模型不支持图片输入、附件服务缺失或超限时降级为文本 + 本地路径。

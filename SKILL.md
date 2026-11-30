@@ -121,8 +121,8 @@ description: 赛博办公 IM 分身——以用户本人身份值守飞书 / 企
 | 平台 | CLI | 状态 | 读消息 | 找人 |
 |---|---|---|---|---|
 | 飞书 | `lark-cli` | ✅ 全链路实测 | `im +chat-messages-list` | `contact +search-user`（直回 p2p_chat_id） |
-| 企业微信 | `wecom-cli` | ✅ 命令实测（本账号无消息可读） | `chat messages list`（必须带时间窗，仅近 7 天） | `contact users search --keywords` |
-| 钉钉 | `dws` | ⚠️ 命令实测，需先 `dws auth login` | `chat +chat-messages` | `contact user search --query` |
+| 企业微信 | `wecom-cli` ≥1.3.4 | ⚠️ 命令按 help/schema 核对，真机字段待验 | `chat messages list`（必须带时间窗，仅近 7 天，cursor 翻页） | `contact users search --keywords` |
+| 钉钉 | `dws` ≥1.0.70 | ⚠️ 命令按 help/文档核对，需先 `dws auth login` | `chat +chat-messages`（`--start/--end` 或 `--open-dingtalk-id`） | `contact user search --query` |
 
 平台细节、坑位与字段路径见 `references/<platform>.md`——**动手前只读对应那一份**。
 
@@ -168,7 +168,7 @@ description: 赛博办公 IM 分身——以用户本人身份值守飞书 / 企
 `person_id` 取消息里稳定的发送者 ID（飞书 `open_id`、企微 `userid`、钉钉 `senderId`），
 原样保留、不 lower、不用显示名；发送者 ID 为空的系统消息不给档案路径。私聊优先用最近一条
 非本人消息的发送者；还没有消息时按平台形态用 `chat_id` 兜底（飞书 `ou_` / 企微单聊＝对方
-`userid`）；钉钉 `senderId` 与 `userId` 的映射未验证，推不出就退回会话工作本兜底，不猜人。
+`userid`）；钉钉同时保存 `senderId`（常是 openDingTalkId）与 `userId`，拿不到映射就退回会话工作本兜底，不猜人。
 各平台取法与已知限制见 `references/<platform>.md`。
 
 ### 读写时机

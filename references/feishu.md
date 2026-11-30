@@ -121,7 +121,7 @@
   （结果里有 `chat_type=topic`）。`--chat-id` 只接受 `oc_` 开头，逗号分隔。
 - **时间窗读的完整性**：`+chat-messages-list --start/--end --page-all --page-limit N` 返回
   `meta.pagination.complete`（繁忙群 page-limit 3 → 150 条 false；page-limit 10 → 348 条 true），
-  引擎用它回答「窗口读全了没」。钉钉没有时间过滤，只能采样。
+  引擎用它回答「窗口读全了没」。其它平台的时间窗与完整性字段见 `references/dingtalk.md` / `references/wecom.md`。
 - 系统消息没有 `sender.id`，不给人物档案路径；私聊里要留就写进这个私聊的人物档案，
   群资料写群工作本，不要按显示名猜人。
 
