@@ -28,7 +28,7 @@
 长私聊 / 群可在面板开**进度卡**（默认关，群单独一个开关）：一轮超过 2 分钟，就用你本人身份发一张 Card 2.0 并原地刷新。卡上不写聊天内容，只显示“已做：查资料 N 次 · 改文件 N 次 · 执行操作 N 次”，可选加任务级“现在/接着”。发信后卡片会撤回；可以全局开，也可以在某个会话里单独开/关。
 
 在飞书里**@ 自己并带上「启动」**（关键词可在插件设置页改），就能在当前群 / 私聊就地开启值班；
-飞书每分钟跨会话找一次未值守的指令，企微 / 钉钉只在已值守会话里即时识别。同一会话已有
+飞书 / 钉钉每分钟跨会话找一次未值守的指令，企微只在已值守会话里即时识别。同一会话已有
 值班时只显示冲突，不会开第二个会话。真正拉起新值班时，它会在该会话回一句可配置的回执
 （默认「24 小时agent值班上线， @ 我即可触发服务」），群聊 / 私聊都发。
 
@@ -153,14 +153,14 @@ python3 scripts/feishu_listen_cli.py --chat-id oc_xxx --sender ou_yyy --until "$
 | | 飞书 | 企业微信 | 钉钉 |
 |---|---|---|---|
 | 有消息 ID | ✅ `message_id` | ❌ 用复合指纹 | ✅ `messageId` |
-| 需要时间窗 | 否 | **是**（必填，仅近 7 天） | 否（可省略） |
+| 需要时间窗 | 否 | **是**（必填，仅近 7 天） | 可选（新版支持 `--start/--end`） |
 | 返回顺序 | 倒序 | **正序** | 倒序 |
-| 单聊 chat_id | `oc_` 会话 ID | **对方 userid** | `userId` |
+| 单聊 chat_id | `oc_` 会话 ID | **对方 userid** | `userId` / `openDingTalkId` |
 | 找人 | `contact +search-user` | `contact users search` | `contact user search` |
-| 直接拉 @我 | ✅ `+messages-search --is-at-me`（也带 @all，需过滤） | ❌ | ❌ |
-| 群成员数 | ✅ `+chat-members-list`（users，truncations=未知） | ❌ | ❌ |
+| 直接拉 @我 | ✅ `+messages-search --is-at-me`（也带 @all，需过滤） | ❌ | ✅ `+at-me --days`（服务端过滤，需消息搜索权益） |
+| 群成员数 | ✅ `+chat-members-list`（users，truncations=未知） | ❌ | ✅ `+chat-members-list`（counts.users + complete） |
 
-细节和坑位见 `references/`。
+细节、验证状态与风险见 `references/wecom.md` / `references/dingtalk.md`：0.29.0 的企微 / 钉钉只核对命令形状并跑合成测试，未做真机验证。
 
 ## 自测
 
