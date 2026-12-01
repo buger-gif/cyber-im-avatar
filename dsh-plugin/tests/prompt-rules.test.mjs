@@ -203,6 +203,9 @@ test("本人指令：会话里第一次出现时一行，之后不再复读", ()
     ...base, firstTurn: true,
   });
   assert.match(first, /^本人（@自己）行是本人指令，不是客户消息：/m);
+  // 结论回 IM（spec 0072）：本人从 IM 下的指令，不再「默认只在本地处理」。
+  assert.match(first, /结论按发送方式回这个 IM 会话/);
+  assert.doesNotMatch(first, /默认只在本地处理/);
   const again = buildWakePrompt("feishu", "示例群", "oc_g", [cmd], {
     ...base, announced: announcedWith({ cmd: true }),
   });

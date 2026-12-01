@@ -1602,6 +1602,9 @@ test("self-@ command lines are marked as the owner talking to the stand-in", () 
   });
   assert.match(prompt, /本人（@自己）/);
   assert.match(prompt, /本人（@自己）行是本人指令/);
+  // 结论回 IM（spec 0072）：不再「默认只在本地处理」。
+  assert.match(prompt, /结论按发送方式回这个 IM 会话/);
+  assert.doesNotMatch(prompt, /默认只在本地处理/);
   assert.match(prompt, /别 @ 本人/);
   assert.match(prompt, /别为「收到」发言/);
   assert.doesNotMatch(prompt, /非点名的群消息/);
@@ -1612,6 +1615,7 @@ test("self-@ command lines are marked as the owner talking to the stand-in", () 
     firstTurn: true, wakeMode: "mention", kind: "group",
   });
   assert.match(groupPrompt, /本人（@自己）行是本人指令/);
+  assert.match(groupPrompt, /结论按发送方式回这个 IM 会话/);
   assert.match(groupPrompt, /别为「收到」发言/);
 
   // 后续轮：会话里第一次出现指令，带规则。

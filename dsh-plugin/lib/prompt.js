@@ -368,8 +368,8 @@ export const DELTAS = {
     render({ hasCmd, prev, fresh }) {
       if (!hasCmd) return [];
       if (!fresh && prev === true) return [];
-      return ["本人（@自己）行是本人指令，不是客户消息：默认只在本地处理，除非它明确要求对外回复" +
-        "或按 skill 确有必要；按它执行，别 @ 本人、别为「收到」发言。"];
+      return ["本人（@自己）行是本人指令，不是客户消息：按它执行或回答，结论按发送方式回这个" +
+        " IM 会话；别 @ 本人、别为「收到」发言。"];
     },
   },
   send_mode: {
