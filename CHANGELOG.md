@@ -1,5 +1,23 @@
 # Changelog
 
+## 未发布
+
+### 空收尾也会卡死会话（spec 0071）
+
+- **现象**：值守会话在某一轮结束后，之后每一轮（保温心跳、新消息唤醒、本人指令）都在 0.7 秒内
+  失败：`400 INVALID_REQUEST: The content field is a required field.`，会话永久卡死，只有重开
+  会话才能恢复。2026-11-26 以来命中 5 次，最长一次从坏消息落盘到手动重置 1 小时 41 分钟，
+  期间客户消息没有自动回复，插件只留一条 warn 日志。
+- **根因**：流在思考阶段自己断掉时（该步 usage 全 0、reasoning 截在半句），DSH 按 `completed`
+  收尾，落一条只有 reasoning、没有正文也没有 tool-call 的 assistant 消息；下一轮请求序列化不出
+  content，被严格网关 400。0063 的占位保护只认 `interrupted === true`，这 5 次里有 3 次没有该
+  标记，全部漏网。
+- **改法**：`dsh-plugin/lib/guard.js` 的判定从「`interrupted === true`」放宽到「任何没有非空白
+  正文 / tool-call / image 的 assistant 消息」，完成态的空收尾同样补一个 Markdown 链接定义形式
+  的占位正文（模型请求可见、转录不渲染）；占位文案改成对两种收尾都成立；`IM_REASONING_GUARD=0`
+  仍可关。
+- **兼容**：不改事件类型 / seq / 已有历史；已卡死的存量会话不自动修复，仍需重开。
+
 ## 0.30.0 — 2026-12-01
 
 ### 0.30.0：只回当前会话，@ 人能解析

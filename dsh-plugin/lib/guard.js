@@ -1,17 +1,19 @@
 /**
- * guard.js — 中断收尾保护：给只有 reasoning 的 interrupted assistant 消息补一个正文块。
+ * guard.js — 空收尾保护：给没有正文的 assistant 消息补一个正文块。
  *
  * 上游事实（DSH 0.2.2-rc.5，Discussion #14340）：
  *   1. 流式回答在思考阶段被停止时，agent loop 会落一条 interrupted: true 的
  *      assistant/message，内容可能只有 reasoning（见 agent.ts 的 interruptedBlocks()）。
- *   2. 下一轮请求把它序列化成只含 thinking 块的 assistant 消息；严格按 Anthropic
- *      Messages 协议的网关直接 400（The content field is a required field）。
- *   3. 这条消息常驻历史，之后每轮都失败，会话永久卡死。
+ *   2. 流在思考阶段自己断掉时（该步 usage 全 0、reasoning 截在半句），DSH 也落一条只有
+ *      reasoning 的 assistant/message，但按 completed 收尾，没有 interrupted 标记。
+ *   3. 两种消息的下一轮请求都序列化不出 content；严格按 Anthropic Messages 协议的网关
+ *      直接 400（The content field is a required field），之后每轮都失败，会话永久卡死。
  *
- * 我们不改 DSH 安装目录，也不改事件类型 / seq / 已有历史，只在当前进程内包一层
- * session.append：命中时用浅拷贝构造新 data，在 content 末尾补一个 text 块。
- * 占位文案用 Markdown 链接定义包住——GFM 把 definition 节点渲染为 null，聊天转录
- * 看不到；序列化时它仍是普通 text，模型请求因此合法。
+ * 所以判定只看内容、不看 interrupted：只要没有正文 / tool-call / image 就补。我们不改 DSH
+ * 安装目录，也不改事件类型 / seq / 已有历史，只在当前进程内包一层 session.append：命中时用
+ * 浅拷贝构造新 data，在 content 末尾补一个 text 块。占位文案用 Markdown 链接定义包住——
+ * GFM 把 definition 节点渲染为 null，聊天转录看不到；序列化时它仍是普通 text，模型请求
+ * 因此合法。
  */
 
 const LOG = "[im-standin]";
@@ -19,14 +21,14 @@ const MARK = Symbol.for("dsh-cyber-im-avatar.reasoning-guard");
 const installed = new WeakSet();
 
 /** 占位文案。改这里即可换文案。 */
-export const REASONING_GUARD_TEXT = "（上一轮在思考阶段被中断，未产生内容）";
+export const REASONING_GUARD_TEXT = "（上一轮没有产生正文就收尾了，没有发出任何内容）";
 
 /**
  * 实际写进 content 的 text。
  *
- * 不能直接写裸文案：interrupted assistant 的 content 会原样进聊天渲染，用户会看到
- * 一行并不存在的「正文」。`[//]: # (...)` 是 Markdown 链接定义，只参与解析、不产出
- * DOM；模型请求里仍是一段非空 text，能满足网关要求。
+ * 不能直接写裸文案：assistant 消息的 content 会原样进聊天渲染，用户会看到一行并不存在
+ * 的「正文」。`[//]: # (...)` 是 Markdown 链接定义，只参与解析、不产出 DOM；模型请求里
+ * 仍是一段非空 text，能满足网关要求。
  */
 export const REASONING_GUARD_BLOCK_TEXT = `[//]: # (${REASONING_GUARD_TEXT})`;
 
@@ -38,12 +40,12 @@ function guardEnabled() {
 /**
  * 是否需要补块。
  *
- * 条件全部满足：assistant/message、interrupted、content 是数组，且没有非空白 text、
- * 没有 tool-call、没有 image。未知块类型不改变判断——只要正文类内容为空就补。
+ * 条件全部满足：assistant/message、content 是数组，且没有非空白 text、没有 tool-call、
+ * 没有 image。不看 interrupted——手动停止和流自己断掉落下的都是这种消息。未知块类型
+ * 不改变判断：只要正文类内容为空就补。
  */
 function needsStandinBlock(data) {
   if (!data || typeof data !== "object") return false;
-  if (data.interrupted !== true) return false;
   const message = data.message;
   if (!message || typeof message !== "object") return false;
   const content = message.content;

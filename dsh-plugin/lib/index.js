@@ -396,9 +396,11 @@ export function apply(ctx) {
   alive = true;
   rootCtx = ctx;
   bootLog(BOOT_LOG, { at: new Date().toISOString(), event: "host-apply" });
-  // 中断收尾保护：DSH 在思考阶段取消时会落只有 reasoning 的 assistant 消息，严格网关
-  // 会 400 并让会话永久卡死；在本进程内包一层 session.append 补一个仅模型可见的正文块。
-  // 关闭开关：IM_REASONING_GUARD=0。见 docs/specs/archive/0063-中断收尾占位.md。
+  // 空收尾保护：思考阶段被取消、或流在思考阶段自己断掉，都会落一条只有 reasoning 的
+  // assistant 消息，严格网关会 400 并让会话永久卡死；在本进程内包一层 session.append，
+  // 给没有正文 / tool-call / image 的消息补一个仅模型可见的正文块。
+  // 关闭开关：IM_REASONING_GUARD=0。见 docs/specs/archive/0063-中断收尾占位.md、
+  // docs/specs/archive/0071-空收尾占位.md。
   try {
     installReasoningGuard(ctx);
   } catch (e) {

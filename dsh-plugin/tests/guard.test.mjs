@@ -103,23 +103,62 @@ test("interrupted + 有正文 / tool-call / image：原样透传同一个 data",
   assert.equal(session.calls[0].data.message.content.length, 3, "空白正文不算正文");
 });
 
-test("非 interrupted / 非 assistant/message / content 不是数组：原样透传", () => {
+test("completed 收尾（没有 interrupted 标记）只有 reasoning：同样补块", () => {
+  const session = fakeSession();
+  const data = Object.freeze({
+    turn: 1,
+    step: 57,
+    message: Object.freeze({
+      role: "assistant",
+      content: Object.freeze([
+        Object.freeze({ type: "reasoning", text: "流断在半句" }),
+        Object.freeze({ type: "text", text: "" }),
+      ]),
+    }),
+  });
+  install({ list: () => [session] });
+
+  session.append("assistant/message", data, opts);
+
+  assert.notEqual(session.calls[0].data, data);
+  assert.equal(data.message.content.length, 2, "原对象不能被改");
+  const content = session.calls[0].data.message.content;
+  assert.equal(content.length, 3);
+  assert.deepEqual(content[0], { type: "reasoning", text: "流断在半句" });
+  assert.deepEqual(content[2], { type: "text", text: REASONING_GUARD_BLOCK_TEXT });
+});
+
+test("interrupted: false / 空 content 数组：按内容判断都补块", () => {
   const session = fakeSession();
   install({ list: () => [session] });
 
-  const nonInterrupted = frozenData([{ type: "reasoning", text: "想" }], { interrupted: false });
-  session.append("assistant/message", nonInterrupted, opts);
-  assert.equal(session.calls.at(-1).data, nonInterrupted);
+  const notInterrupted = frozenData([{ type: "reasoning", text: "想" }], { interrupted: false });
+  session.append("assistant/message", notInterrupted, opts);
+  assert.notEqual(session.calls.at(-1).data, notInterrupted);
+  assert.equal(session.calls.at(-1).data.message.content.length, 2);
+
+  const emptyContent = frozenData([], { interrupted: undefined });
+  session.append("assistant/message", emptyContent, opts);
+  const content = session.calls.at(-1).data.message.content;
+  assert.equal(content.length, 1);
+  assert.deepEqual(content[0], { type: "text", text: REASONING_GUARD_BLOCK_TEXT });
+
+  assert.equal(session.calls.length, 2);
+});
+
+test("非 assistant/message / content 不是数组：原样透传", () => {
+  const session = fakeSession();
+  install({ list: () => [session] });
 
   const otherType = frozenData([{ type: "reasoning", text: "想" }]);
   session.append("user/message", otherType, opts);
   assert.equal(session.calls.at(-1).data, otherType);
 
-  const noArray = { interrupted: true, message: { role: "assistant", content: "not-an-array" } };
+  const noArray = { message: { role: "assistant", content: "not-an-array" } };
   session.append("assistant/message", noArray, opts);
   assert.equal(session.calls.at(-1).data, noArray);
 
-  assert.equal(session.calls.length, 3);
+  assert.equal(session.calls.length, 2);
 });
 
 test("原 append 抛错：异常原样抛出，不吞掉也不重试", () => {
