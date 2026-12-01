@@ -124,6 +124,8 @@ description: 赛博办公 IM 分身——以用户本人身份值守飞书 / 企
 | 钉钉 | `dws` ≥1.0.70 | ⚠️ 命令按 help/文档核对，需先 `dws auth login` | `chat +chat-messages`（`--start/--end` 或 `--open-dingtalk-id`） | `contact user search --query` |
 
 平台细节、坑位与字段路径见 `references/<platform>.md`——**动手前只读对应那一份**。
+回复里要 @ 人：飞书用 `<at user_id="ou_..."></at>`（open_id 取载荷 / 工作本），不要手打 `@名字`
+——那只是纯文本、对方收不到通知；私聊不用 @，不 @ 本人自己。详见 `references/feishu.md §回复里 @ 人`。
 
 ## 核心设计：三层降级，不无脑全量拉
 
@@ -259,7 +261,7 @@ description: 赛博办公 IM 分身——以用户本人身份值守飞书 / 企
 ## 群内工作要求
 
 - 只在 @我 时回；不在群里报价格与排期
-- 回复先给结论，@ 提问的人
+- 回复先给结论；要 @ 提问的人，用结构化 mention（不手打 `@名字`）
 
 ## 成员与角色
 

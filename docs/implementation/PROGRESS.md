@@ -5,12 +5,13 @@
 
 ## 更新时间
 
-2026-11-30（0.29.0 已发布；0068 / 0069 已归档，自动测试 500 绿；企微 / 钉钉真机未验，风险见 references）
+2026-12-01（0.29.0 已发布；0069 / 0070 已归档，自动测试 500（Node）/ 217（Python）绿；企微 / 钉钉真机未验，风险见 references）
 
 ## 最近批次
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-01 | 回复里的 @ 要能解析（0070，已归档）：手打 `@名字(英文名)` 在飞书只是纯文本、`mentions` 为空；改为 `<at user_id="ou_..."></at>` 包进 `--text`，私聊不用 @、不 @ 本人；`--text` 塞 JSON 会落成 `[Invalid text JSON]`；排障 §G 与工作本示例同步 | `references/feishu.md`、`references/troubleshooting.md`、`SKILL.md`、`tests/run_tests.py`、`docs/specs/archive/0070-回复@要能解析.md`、`CHANGELOG.md` |
 | 2026-11-30 | 只对值守会话发消息（0069，已归档）：默认禁止向当前值守会话之外发消息（含拉群、拉人、转发，同一人换渠道也算）；客户提「拉个群」「找某某」不代做；全自动不解除；只有本人说清「发给谁、发什么」（或拉谁进群）才放行那一条 | `SKILL.md`、`dsh-plugin/lib/prompt.js`、`dsh-plugin/tests/{prompt-rules,prompt-snapshot}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`README.md`、`dsh-plugin/README.md`、`references/troubleshooting.md`、`docs/specs/archive/0069-值守只对会话发消息.md` |
 | 2026-11-30 | 缺口与开场轮说真话（0068，已归档）：慢车道改按 `chats.read_at` 判缺口（安静群不再每轮记假缺口），提示去「刷屏」并按本会话只提一次；开场补拉失败重试一次并如实写「补拉没成功」，不再冒充「没有新消息」；契约 02 加 `read_at`；新增 3 条测试 + 2 个快照 | `dsh-plugin/lib/{state,poller,turns,app,prompt}.js`、`dsh-plugin/tests/{poller,turns,prompt-rules}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`docs/specs/contracts/02-storage.md`、`docs/specs/archive/0068-缺口与开场轮说真话.md`、`CHANGELOG.md` |
 | 2026-11-30 | 0.29.0 发布：0067 进版；Trusted Publishing 成功（run 46345819137，3m31s）；npm latest 0.29.0（tarball 200）；tag `v0.29.0`；市场索引指向 0.29.0；企微 / 钉钉只做命令形状核对与合成测试，真机未验 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、[run 46345819137](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46345819137) |
@@ -29,11 +30,7 @@
 | 2026-11-24 | 人员承诺边界（0056，已归档，真机已验）：只拦本人到场 / 拍板（参会、约时间、出差、签字、付款、授权、接受风险）；查证 / 复测 / 修复 / 文档 / 解释 / 催办由分身直接做，不再进 P1 | `SKILL.md`、`dsh-plugin/lib/turns.js`、`dsh-plugin/lib/duty.js`、`docs/specs/archive/0056-人员承诺边界.md` |
 | 2026-11-24 | 值守自动退役（0057，已归档，真机已验）：连续 7 天无命中自动 `retired`；`duty.last_hit_at` + `duty.retire_after_days`；待回 / 在飞 / trial 不动；群新 @ 重新分诊 | `dsh-plugin/lib/{state,duty,poller}.js`、`dsh-plugin/web/panel.js`、契约 01/02/03、`docs/specs/archive/0057-值守自动退役.md` |
 | 2026-11-30 | 企微 / 钉钉适配补齐（0067，已归档）：钉钉双 ID + 三种目标路由；`+chat-list` / `+at-me` / `+chat-members-list` / `+search-msg` / mget 媒体 / reaction / 引用；企微 cursor 读、`message files get`、群全部消息、`chat groups list`；`desk.baselines.<platform>` 与 `runtime.streams.<platform>`；版本门槛进 whoami / doctor | `dsh-plugin/lib/{im,poller,app,command,turns,state}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`references/wecom.md`、`references/dingtalk.md`、契约 01/02/03、`docs/specs/archive/0067-企微与钉钉适配补齐.md` |
-| 2026-11-23 | 服务对象筛选与搜索（0054，已归档，真机已验）：群聊 / 人物两段各加名称搜索 + 状态 chips + 平台下拉 + facet 计数；空态可一键复位；纯前端、不改接口 | `dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`docs/specs/archive/0054-服务对象筛选与搜索.md`、`CHANGELOG.md` |
 | 2026-11-23 | 文档收敛（0055）：16 个已实现 spec + plan 归档；active 上限 2、plan 按需、目标版本闸进 `verify_docs` | `docs/specs/README.md`、`docs/AGENTS.md §4`、`scripts/verify_docs.py`、`docs/specs/archive/README.md` |
-| 2026-11-23 | 引用消息进载荷（0053，已归档，真机已验）：飞书 `reply_to` + `+messages-mget` 补原文，载荷加 `↪ 引用` 行；取不到明说；企微 / 钉钉不接 | `dsh-plugin/lib/{im,state,poller,turns}.js`、契约 01/02、`docs/specs/archive/0053-引用消息进载荷.md` |
-| 2026-11-23 | 私聊进度卡（0052，已归档，真机已验）：2 分钟建 Card 2.0，按动作计数原地 patch；全局默认关 + 会话三态；`progress.ids` 不计入「本人已回复」 | `dsh-plugin/lib/progress.js`、契约 01/02/03、`docs/specs/archive/0052-私聊进度卡.md` |
-| 2026-11-19 | 0.24.2 发布：交付本人文档不再当成「授权」，开权限不带重复通知；Trusted Publishing 绿，市场索引指向 0.24.2 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json` |
 
 ## 当前断点
 
@@ -45,6 +42,8 @@
 - **0068 已归档（已验收）**：缺口改按 `chats.read_at` 判定（安静群不再每轮记假缺口，提示按本会话只提一次）；开场补拉失败重试一次并如实写「补拉没成功」；自动测试 498 绿，契约 02 已同步；真机复现「开场补拉失败」的具体原因仍缺，下次出现会带着 `probeError` 进载荷。
 - **0069 已归档（已验收）**：默认禁止向当前值守会话之外发消息（含拉群、拉人、转发，同一人换渠道也算）；
   客户提出不代做，全自动不解除；硬门 130 → 158 字、压缩后仍自包含；自动测试 500 绿，真机观察挂账。
+- **0070 已归档（已验收）**：回复里的 @ 改用结构化 mention（`<at user_id="ou_..."></at>`），
+  手打 `@名字` 不再出现；references / 排障 / 工作本示例同步；Python 217 绿，真机发送挂账。
 - **中断卡死兜底已落地**：0063 在隔离的 DSH 0.2.2-rc.5 宿主 + 模拟网关实测——关闭开关时复现
   400，开启后同一会话续聊成功，聊天转录看不到占位文案。桌面 app 未重启（避免中断当前会话）。
 - **市场收录与描述**：条目 PR [#11669](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/11669) 已合并；npm 描述、README、自托管索引（`--source npm`）、awesome 条目（描述更新 PR [#18426](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/18426) 等评审）口径一致——默认沉默、承诺边界、值守生命周期、进度卡发信即撤回。
@@ -71,6 +70,7 @@
 8. **钉钉真发与真人闭环**：轮询 / 唤醒 / 发送已支持，真实发送只到 dry-run；`--ai-tag` 保留
    默认（给消息打 AI 标识），真发前确认组织合规，再找真人会话跑「命中 → 草稿 → 发送 → 重挂」。
 9. **0069 真机观察（中优先）**：值守会话里让客户说「拉个群 / 把材料发给某某」，确认只在本会话回复并记 P1，不建群、不拉人、不给第三人发消息。
+10. **0070 真机（中优先）**：经用户批准后，在测试群发一条带 `<at user_id="ou_..."></at>` 的回复，`+messages-mget` 确认 `mentions` 非空、客户端可点击。
 
 ## 下一步
 

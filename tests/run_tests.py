@@ -1256,6 +1256,14 @@ def test_safety_docs():
     check("文档提供显式数据删除命令", "--delete-data --yes" in skill)
     check("文档提供 --idle-exit-min", "--idle-exit-min" in skill)
     check("文档说明闲置退出不重挂", "不要重挂" in skill and "闲置" in skill)
+    check("文档写明 @ 人用结构化 mention", '<at user_id="ou_...">' in skill)
+    check("文档禁止手打 @ 名字", "不要手打 `@名字`" in skill)
+    feishu_ref = os.path.join(ROOT, "references", "feishu.md")
+    if os.path.exists(feishu_ref):
+        feishu = open(feishu_ref, encoding="utf-8").read()
+        check("飞书文档给出 @ 的正确命令", '<at user_id="ou_xxx">' in feishu)
+        check("飞书文档说明用 mentions 自检",
+              "mentions" in feishu and "+messages-mget" in feishu)
 
 
 def test_plugin_polling():

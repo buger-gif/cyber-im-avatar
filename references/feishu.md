@@ -28,6 +28,34 @@
 | 回复 | `lark-cli im +messages-send --chat-id oc_xxx --msg-type text --as user --text "..."` |
 | 表情回执 | `lark-cli im reactions create --params '{"message_id":"om_xxx"}' --data '{"reaction_type":{"emoji_type":"Get"}}' --as user` |
 
+## 回复里 @ 人
+
+飞书文本消息的 mention 是正文里的结构化标签。**手打 `@名字` 只是纯文本**：飞书存下来的正文是
+`{"text":"@名字 ..."}`、`mentions` 为空，对方收不到通知，客户端只显示灰字。
+2026-12-01 抽查最近 3 天群里 26 条带 @ 的本人消息，真实 mention 是 0 条。
+
+正确写法（`--text` 传原始文本，标签包在正文里，内层名字可省）：
+
+```bash
+lark-cli im +messages-send --chat-id oc_xxx --as user --msg-type text \
+  --text '<at user_id="ou_xxx"></at> 结论'
+```
+
+@ 所有人用 `<at user_id="all"></at>`。也可以显式写 content JSON，让 lark-cli 原样发送：
+
+```bash
+lark-cli im +messages-send --chat-id oc_xxx --as user --content \
+  '{"text":"<at user_id=\"ou_xxx\"></at> 结论"}'
+```
+
+- **不要把 JSON 塞进 `--text`**（例如 `--text '{"text":"..."}'`）：会被再包一层，
+  落成 `[Invalid text JSON]`。
+- `open_id` 从载荷「人物档案：名字 · ID」或工作本成员段取；没有再
+  `lark-cli im +chat-members-list --chat-id oc_xxx --as user` 查 `users[].member_id`。
+- **私聊不用 @**（对方只可能是这一位）；**不要 @ 本人自己**——会再次唤醒，形成回环。
+- 自检：发完 `lark-cli im +messages-mget --message-ids om_xxx --as user`，返回里
+  `mentions` 非空才算真的 @ 上；为空就是又写成了纯文本。
+
 ## 表情回执
 
 - 表情是**点击**，不产生新消息；`emoji_type` 用官方枚举（区分大小写），「收到 / get」那个叫

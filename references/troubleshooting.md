@@ -424,6 +424,11 @@ printf '%s' "回复正文" > /tmp/reply.txt
 | 企业微信 | `wecom-cli message send --chat-id <id> --msg-type text --text '{"content":"..."}'` | **`--text` 是 JSON 对象**，裸字符串必失败；`chat_id` 传对方 userid 或群会话 ID |
 | 钉钉 | 单聊 `dws chat +messages-send --as user --user <userId> --text "$(cat /tmp/reply.txt)"`<br>群 `dws chat +messages-send --as user --chat-id <id> --text ...` | `--user` 与 `--chat-id` 互斥；写操作可能要求确认，agent 模式才加 `--yes` |
 
+- **发出去但 @ 没生效**（灰字、对方没收到通知）：正文里没带结构化 mention，手打 `@名字` 只是
+  纯文本。飞书用 `--text '<at user_id="ou_xxx"></at> 正文'`，发完 `+messages-mget` 看
+  `mentions` 非空才算数；`--text '{"text":...}'` 会被再包一层，落成 `[Invalid text JSON]`。
+  写法见 `references/feishu.md §回复里 @ 人`。
+
 通用：超长消息按平台上限拆段；发完**立刻重挂监听**，否则对方回你听不到。
 
 ⚠️ **别用退出码判断"发出去了"**：`lark-cli` 在参数校验失败时也可能 `rc=0`，
