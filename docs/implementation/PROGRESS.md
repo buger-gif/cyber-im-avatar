@@ -5,12 +5,13 @@
 
 ## 更新时间
 
-2026-12-01（0.29.0 已发布；0069 / 0070 已归档，自动测试 500（Node）/ 217（Python）绿；企微 / 钉钉真机未验，风险见 references）
+2026-12-01（0.30.0 已发布；0068–0070 已归档，自动测试 500（Node）/ 217（Python）绿；企微 / 钉钉真机未验，风险见 references）
 
 ## 最近批次
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-01 | 0.30.0 发布：0068 / 0069 / 0070 进版；Trusted Publishing 成功（run 46565378281，3m31s）；npm latest 0.30.0、`npm view` 已确认；tag `v0.30.0`；市场索引指向 0.30.0 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、[run 46565378281](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46565378281) |
 | 2026-12-01 | 回复里的 @ 要能解析（0070，已归档）：手打 `@名字(英文名)` 在飞书只是纯文本、`mentions` 为空；改为 `<at user_id="ou_..."></at>` 包进 `--text`，私聊不用 @、不 @ 本人；`--text` 塞 JSON 会落成 `[Invalid text JSON]`；排障 §G 与工作本示例同步 | `references/feishu.md`、`references/troubleshooting.md`、`SKILL.md`、`tests/run_tests.py`、`docs/specs/archive/0070-回复@要能解析.md`、`CHANGELOG.md` |
 | 2026-11-30 | 只对值守会话发消息（0069，已归档）：默认禁止向当前值守会话之外发消息（含拉群、拉人、转发，同一人换渠道也算）；客户提「拉个群」「找某某」不代做；全自动不解除；只有本人说清「发给谁、发什么」（或拉谁进群）才放行那一条 | `SKILL.md`、`dsh-plugin/lib/prompt.js`、`dsh-plugin/tests/{prompt-rules,prompt-snapshot}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`README.md`、`dsh-plugin/README.md`、`references/troubleshooting.md`、`docs/specs/archive/0069-值守只对会话发消息.md` |
 | 2026-11-30 | 缺口与开场轮说真话（0068，已归档）：慢车道改按 `chats.read_at` 判缺口（安静群不再每轮记假缺口），提示去「刷屏」并按本会话只提一次；开场补拉失败重试一次并如实写「补拉没成功」，不再冒充「没有新消息」；契约 02 加 `read_at`；新增 3 条测试 + 2 个快照 | `dsh-plugin/lib/{state,poller,turns,app,prompt}.js`、`dsh-plugin/tests/{poller,turns,prompt-rules}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`docs/specs/contracts/02-storage.md`、`docs/specs/archive/0068-缺口与开场轮说真话.md`、`CHANGELOG.md` |
@@ -37,8 +38,8 @@
 - **0067 已归档（已验收）**：P0（双 ID / 目标路由 / cursor / 媒体 / 群模式 / 版本门槛）、
   钉钉 1.0.70 parity（列表 / 区间 / @我 / 搜索 / 成员 / 引用 / 媒体 / 回执 / 账号流 /
   启动扫描）、企微可用子集（最近群 / 全部消息 / 媒体）已写；自动测试 488 绿，真机字段与授权差异挂账；active 空，下一个号 0070。
-- **0.29.0 已发布**：npm latest 0.29.0、tag `v0.29.0`，Trusted Publishing run
-  [46345819137](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46345819137) 成功；市场索引指向 0.29.0。企微 / 钉钉真机未验，风险与 probe 步骤见 `references/wecom.md` / `references/dingtalk.md`。
+- **0.30.0 已发布**：npm latest 0.30.0、tag `v0.30.0`，Trusted Publishing run
+  [46565378281](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46565378281) 成功（3m31s）；市场索引指向 0.30.0。0068 / 0069 / 0070 进版；企微 / 钉钉真机未验，风险与 probe 步骤见 `references/wecom.md` / `references/dingtalk.md`。
 - **0068 已归档（已验收）**：缺口改按 `chats.read_at` 判定（安静群不再每轮记假缺口，提示按本会话只提一次）；开场补拉失败重试一次并如实写「补拉没成功」；自动测试 498 绿，契约 02 已同步；真机复现「开场补拉失败」的具体原因仍缺，下次出现会带着 `probeError` 进载荷。
 - **0069 已归档（已验收）**：默认禁止向当前值守会话之外发消息（含拉群、拉人、转发，同一人换渠道也算）；
   客户提出不代做，全自动不解除；硬门 130 → 158 字、压缩后仍自包含；自动测试 500 绿，真机观察挂账。

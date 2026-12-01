@@ -45,6 +45,16 @@
 - **自检**：发完 `+messages-mget --message-ids om_xxx` 看 `mentions` 非空才算数。
 - **兼容**：无配置键、无状态迁移；历史消息不补发、不撤回。
 
+### 验证情况与风险
+
+- **自动测试**：`node --test` 500 通过；`python3 tests/run_tests.py` 217 通过；全量
+  `bash scripts/gate.sh` 通过；npm Trusted Publishing run
+  [46565378281](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46565378281) 成功，
+  `npm view` 确认 `0.30.0` 与 `dist-tags.latest`。
+- **未做真机**：0.30.0 的三条改动都在 prompt / 文档层——客户要求拉群时是否真的只留 P1、
+  以及 `<at user_id>` 在客户端是否可点击，都还没在真实会话里跑过。@ 写法要求 open_id 在
+  会话内；历史消息没有补发（用户身份改不了文本，撤回重发会二次打扰）。
+
 ## 0.29.0 — 2026-11-30
 
 ### 0.29.0：企微与钉钉适配补齐（spec 0067）
