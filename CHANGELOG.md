@@ -18,6 +18,15 @@
 - **兼容**：无配置键、无状态迁移；群里下的指令，结论回该群（全群可见，ADR 0022）。`command`
   口径行 76 → 62 字，载荷行数不变；宿主重启后下一轮起生效。
 
+### 验证情况与风险
+
+- **自动测试**：`node --test` 502 通过；`python3 tests/run_tests.py` 217 通过；全量
+  `bash scripts/gate.sh` 通过；npm Trusted Publishing run
+  [46668253467](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46668253467) 成功（4m33s），
+  `npm view` 确认 `0.31.0` 与 `dist-tags.latest`。
+- **未做真机**：结论回 IM 还没在真实会话里跑过——值守私聊 / 群里各发一条自 @ 指令，确认结论
+  出现在该会话且没有 @ 自己；草稿审批档位下确认结论仍是草稿。改的是插件后端，宿主重启后生效。
+
 ## 0.30.1 — 2026-12-01
 
 ### 0.30.1：空收尾也能续聊
