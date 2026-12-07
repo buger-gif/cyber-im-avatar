@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { State, RECENT_LIMIT, STATE_VERSION, isPendingMessage, messageMatches,
+import { groupHash, State, RECENT_LIMIT, STATE_VERSION, isPendingMessage, messageMatches,
   normalizeConfig, publicConfig } from "../lib/state.js";
 
 function tempState() {
@@ -370,6 +370,100 @@ test("state.json is private and keeps a backup", () => {
   state.save();
   assert.equal(fs.statSync(path.join(dir, "state.json")).mode & 0o777, 0o600);
   assert.ok(fs.existsSync(path.join(dir, "state.json.bak")));
+});
+
+test("slim save omits payload for unwatched chats and reloads with defaults", () => {
+  const { dir, state } = tempState();
+  const idle = state.ensureChat("feishu", "oc_idle", { name: "陌生群", kind: "group" });
+  idle.last_sync = 1000; idle.last_epoch = 1000;
+  state.mergeRecent(idle, [msg("m1", 1000, { content: "旧消息" })]);
+  const kept = state.ensureChat("feishu", "oc_kept", { name: "客户群", kind: "group" });
+  kept.watching = true;
+  state.mergeRecent(kept, [msg("m2", 2000, {
+    content: "要回",
+    app_link: "https://applink.feishu.cn/client/chat/open?openChatId=oc_kept&position=42",
+  })]);
+  state.save();
+  const raw = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+  assert.equal(raw.chats["feishu:oc_idle"].recent, undefined, "非值守会话不落预览正文");
+  assert.equal(raw.chats["feishu:oc_idle"].seen, undefined, "非值守会话不落去重环");
+  assert.equal(raw.chats["feishu:oc_idle"].duty, undefined, "默认 duty 空壳不落盘");
+  assert.equal(raw.chats["feishu:oc_kept"].recent.length, 1);
+  assert.equal(raw.chats["feishu:oc_kept"].recent[0].app_link, undefined, "飞书链接不落盘");
+  assert.equal(raw.chats["feishu:oc_kept"].recent[0].app_pos, 42, "只落跳转位置");
+  assert.equal(raw.desk.baseline_group_ids, undefined, "与 baselines.feishu.group_ids 重复的字段不落盘");
+  assert.ok(!fs.readFileSync(path.join(dir, "state.json"), "utf8").includes("\n  "), "紧凑序列化");
+  const again = new State(dir);
+  again.load();
+  assert.equal(again.getChat("feishu", "oc_idle").recent.length, 0, "读回按默认值补全");
+  assert.equal(again.getChat("feishu", "oc_idle").duty.state, "none");
+  assert.equal(again.getChat("feishu", "oc_kept").recent[0].msg_id, "m2");
+  assert.equal(again.getChat("feishu", "oc_kept").recent[0].app_link,
+    "https://applink.feishu.cn/client/chat/open?openChatId=oc_kept&position=42",
+    "读回时按会话重建完整链接");
+});
+
+test("baseline group ids are written as a hash blob and reload", () => {
+  const { dir, state } = tempState();
+  state.data.desk.baselines.feishu = {
+    at: 100, full_at: 100, group_ids: ["oc_a", "oc_b"],
+  };
+  state.save();
+  const raw = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+  const base = raw.desk.baselines.feishu;
+  assert.equal(base.group_ids, undefined, "群 ID 原文不落盘");
+  assert.equal(base.group_count, 2);
+  assert.ok(base.group_hash_blob, "只落一段指纹 blob");
+  const again = new State(dir);
+  again.load();
+  assert.deepEqual(again.data.desk.baselines.feishu.group_hashes.sort(),
+    [groupHash("oc_a"), groupHash("oc_b")].sort(), "读回还原指纹集合");
+});
+
+test("pruneInactive drops idle shells but keeps watched / blocked / bound chats", () => {
+  const { state } = tempState();
+  const old = Date.now() / 1000 - 40 * 86400;
+  const idle = state.ensureChat("feishu", "oc_idle", {});
+  idle.last_sync = old; idle.last_epoch = old;
+  const watched = state.ensureChat("feishu", "oc_watched", {});
+  watched.watching = true; watched.last_sync = old;
+  const blocked = state.ensureChat("feishu", "oc_blocked", {});
+  blocked.blocked = true; blocked.last_sync = old;
+  const bound = state.ensureChat("feishu", "oc_bound", {});
+  bound.dsh_session = "session-1"; bound.last_sync = old;
+  assert.equal(state.pruneInactive(), 1);
+  assert.equal(state.getChat("feishu", "oc_idle"), null);
+  assert.ok(state.getChat("feishu", "oc_watched"));
+  assert.ok(state.getChat("feishu", "oc_blocked"));
+  assert.ok(state.getChat("feishu", "oc_bound"));
+});
+
+test("pruneInactive enforces the chat cap by oldest last_sync", () => {
+  const { state } = tempState();
+  const now = Date.now() / 1000;
+  for (let i = 0; i < 6; i += 1) {
+    const c = state.ensureChat("feishu", `oc_cap_${i}`, {});
+    c.last_sync = now - i * 60;
+  }
+  assert.equal(state.pruneInactive({ maxChats: 4 }), 2);
+  assert.equal(state.getChat("feishu", "oc_cap_5"), null, "最久没动静的先删");
+  assert.equal(state.getChat("feishu", "oc_cap_4"), null);
+  assert.ok(state.getChat("feishu", "oc_cap_0"));
+  assert.ok(state.getChat("feishu", "oc_cap_1"));
+});
+
+test("the .bak copy is throttled but still exists after the first overwrite", () => {
+  const { dir, state } = tempState();
+  const chat = state.ensureChat("feishu", "oc_bak", {});
+  chat.last_epoch = 1;
+  state.save();
+  assert.ok(!fs.existsSync(path.join(dir, "state.json.bak")), "首次还没有旧文件可备份");
+  state.save();
+  assert.ok(fs.existsSync(path.join(dir, "state.json.bak")));
+  const bak = fs.readFileSync(path.join(dir, "state.json.bak"), "utf8");
+  chat.last_epoch = 2;
+  state.save();
+  assert.equal(fs.readFileSync(path.join(dir, "state.json.bak"), "utf8"), bak, "10 分钟内不重复拷贝");
 });
 
 test("old state without last_msg_id / media fields loads with safe defaults", () => {

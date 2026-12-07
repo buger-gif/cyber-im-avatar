@@ -358,8 +358,8 @@ test("feishu at-me search normalizes chat/sender/content and returns messages", 
   assert.equal(r.items[0].content, "@我 排期");
   assert.ok(r.items[0].ts_epoch > 0);
   assert.ok(seen.includes("--is-at-me"));
-  assert.ok(seen.includes("--chat-type"));
-  assert.ok(seen.includes("group"));
+  // 不再带 --chat-type group：群与私聊一起搜，范围靠调用方传的 chatIds 限定（spec 0074）。
+  assert.ok(!seen.includes("--chat-type"));
 });
 
 test("feishu self-mention search filters sender and at-chatter-ids and keeps chat_type", async () => {
@@ -472,7 +472,7 @@ test("describeCliError classifies transport failures and masks IDs", () => {
       error: {
         type: "network", subtype: "transport",
         message: 'API call failed: Get "https://open.feishu.cn/open-apis/im/v1/messages'
-          + '?container_id=oc_c56748207171a8ce2744e7826f6ed313": dial tcp 1.2.3.4:443: i/o timeout',
+          + '?container_id=oc_0123456789abcdef0123456789abcdef": dial tcp 1.2.3.4:443: i/o timeout',
       },
     }),
   ].join("\n");
@@ -481,7 +481,7 @@ test("describeCliError classifies transport failures and masks IDs", () => {
   assert.equal(isTransientError(r.kind), true);
   assert.match(r.summary, /^网络传输失败：/);
   assert.equal(r.summary.includes("\n"), false);
-  assert.equal(r.summary.includes("oc_c56748207171a8ce2744e7826f6ed313"), false);
+  assert.equal(r.summary.includes("oc_0123456789abcdef0123456789abcdef"), false);
   assert.equal(r.summary.includes("https://open.feishu.cn"), false);
 });
 

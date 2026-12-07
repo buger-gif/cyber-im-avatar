@@ -187,20 +187,65 @@ test("a failed wake stays pending and is retried with the same batch", async () 
   assert.ok(chat.recent.find((m) => m.msg_id === "s1").delivered_at > 0);
 });
 
-test("a truncated stream still guarantees @ through one at-me search", async () => {
+test("an incomplete stream backfills the whole window per chat instead of one at-me search", async () => {
   const { state, poller, adapter, turns } = setup();
-  watched(state, "feishu", "oc_grp", "group", { timer: 1 });
-  adapter.streamResult = { ok: true, complete: false, items: [] };
-  adapter.atMe = [msg("a1", nowSec() - 3, {
-    chat_id: "oc_grp", content: "@我 在吗", mentions: [{ id: { open_id: "ou_me" } }],
-  })];
+  const chat = watched(state, "feishu", "oc_dm", "p2p");
+  const t = nowSec();
+  // 流只翻到最新一页；更早那条（私聊 @）掉出了分页，只有区间读能拿到。
+  adapter.streamResult = { ok: true, complete: false, items: [msg("s2", t - 5, { chat_id: "oc_dm" })] };
+  adapter.sinceResult = (chatId) => (chatId === "oc_dm"
+    ? { ok: true, complete: true, messages: [msg("s1", t - 90, { chat_id: "oc_dm", content: "@我 这条在私聊里" })] }
+    : { ok: true, complete: true, messages: [] });
   const r = await poller.fastCycle();
-  assert.equal(adapter.atMeCalls, 1);
-  assert.equal(adapter.atMeArgs[0].chatIds.length, 1);
   assert.equal(r.stream.complete, false);
+  assert.equal(adapter.atMeCalls, 0, "私聊补拉不依赖 @我 搜索");
+  assert.equal(adapter.sinceCalls.length, 1);
+  assert.ok(Math.abs(adapter.sinceCalls[0].since - (t - 120)) < 5, "从窗口起点补拉，不是 poll_since");
+  assert.ok(chat.poll_since <= t - 115, "游标压回窗口起点，慢车道还能重读");
+  const delivered = turns.wakes.flatMap((w) => w.opts.batch.map((m) => m.msg_id));
+  assert.deepEqual([...new Set(delivered)].sort(), ["s1", "s2"], "截断区间里的私聊消息补回来了");
   assert.ok(state.data.runtime.stream.truncated_at > 0);
-  assert.equal(turns.wakes.length, 1);
-  assert.equal(turns.wakes[0].opts.batch[0].msg_id, "a1");
+  assert.equal(state.data.runtime.stream.backfilled, 1);
+  assert.equal(state.data.runtime.stream.overflow_ok, true);
+});
+
+test("an incomplete stream keeps the platform cursor at the window start", async () => {
+  const { state, poller, adapter } = setup();
+  watched(state, "feishu", "oc_dm", "p2p");
+  adapter.streamResult = { ok: true, complete: false, items: [msg("s1", nowSec() - 5, { chat_id: "oc_dm" })] };
+  adapter.sinceResult = () => ({ ok: true, complete: true, messages: [] });
+  await poller.fastCycle();
+  const since = state.data.runtime.stream.since;
+  assert.ok(since < nowSec() - 100, "游标没被推进到 now，下一跳还能覆盖被截断的区间");
+  // 下一跳完整读到之后才允许推进到窗口终点。
+  adapter.streamResult = { ok: true, complete: true, items: [] };
+  const t = nowSec();
+  await poller.fastCycle();
+  assert.ok(state.data.runtime.stream.since >= t - 5);
+});
+
+test("a complete stream re-reads a 120-second overlap with the previous window", async () => {
+  const { poller, adapter } = setup();
+  watched(poller.state, "feishu", "oc_dm", "p2p");
+  adapter.streamResult = { ok: true, complete: true, items: [] };
+  await poller.fastCycle();
+  await poller.fastCycle();
+  const first = adapter.streamCalls[0];
+  const second = adapter.streamCalls[1];
+  assert.ok(second.start.getTime() >= first.start.getTime(), "窗口只会往后滑");
+  assert.ok(second.start.getTime() <= first.end.getTime() - 100_000,
+    "第二次从上一轮终点前至少 100 秒开始，晚到 / 乱序落库的消息还在窗口里");
+});
+
+test("an overflow fetch failure marks the stream unhealthy but keeps the checkpoint", async () => {
+  const { state, poller, adapter } = setup();
+  const chat = watched(state, "feishu", "oc_dm", "p2p");
+  adapter.streamResult = { ok: true, complete: false, items: [msg("s1", nowSec() - 5, { chat_id: "oc_dm" })] };
+  adapter.sinceResult = () => ({ ok: false, error: "since down" });
+  await poller.fastCycle();
+  assert.equal(state.data.runtime.stream.overflow_ok, false);
+  assert.match(chat.last_error, /since down/);
+  assert.ok(chat.poll_since > 0, "失败也留下重读点");
 });
 
 test("stream failure degrades to per-chat interval reads and keeps the cursor", async () => {

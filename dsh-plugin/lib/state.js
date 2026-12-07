@@ -9,6 +9,7 @@
  *
  * 一个 DSH 宿主进程写这个文件；写入走临时文件 + rename，保留 .bak。
  */
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,6 +23,44 @@ export const RECENT_LIMIT = 10;
 export const RECENT_MAX = 50;
 /** 每会话的「见过」环长度：流与对账都会重读重叠区间，靠它避免重复投递。 */
 export const SEEN_LIMIT = 50;
+/** 备份节流：state 体积大时每次 save 全量拷贝 .bak 没必要，10 分钟一次足够回滚。 */
+const BAK_MIN_INTERVAL_MS = 10 * 60 * 1000;
+/** 非值守会话的壳：30 天没动静就删掉，下次被发现在线时按默认值重建（spec 0075）。 */
+export const PRUNE_IDLE_DAYS = 30;
+/** chats 总数上限，超过按最近活跃删非值守会话（spec 0075）。 */
+export const PRUNE_MAX_CHATS = 2000;
+
+/** 飞书消息的会话跳转链接前缀：写盘只存 position，读回时按 chat_id 重建（spec 0076）。 */
+const FEISHU_LINK_PREFIX = "https://applink.feishu.cn/client/chat/open?openChatId=";
+
+export function feishuMessageLink(chatId, position) {
+  return `${FEISHU_LINK_PREFIX}${chatId}&position=${position}`;
+}
+
+/** 基线群 ID 的 64 位指纹（sha256 前 8 字节、base64）：只用于「是不是老群」的成员判定。 */
+export function groupHash(id) {
+  return crypto.createHash("sha256").update(String(id)).digest().subarray(0, 8).toString("base64");
+}
+
+/** 读端还原基线指纹：新文件是一段拼接 blob，旧文件是字符串数组。 */
+function normalizeGroupHashes(b) {
+  if (Array.isArray(b.group_hashes)) {
+    return b.group_hashes.map(String).filter(Boolean).slice(0, 20000);
+  }
+  if (typeof b.group_hash_blob === "string" && b.group_hash_blob) {
+    const buf = Buffer.from(b.group_hash_blob, "base64");
+    const out = [];
+    for (let i = 0; i + 8 <= buf.length; i += 8) out.push(buf.subarray(i, i + 8).toString("base64"));
+    return out.slice(0, 20000);
+  }
+  return [];
+}
+
+// 裁剪只看「会话里真正读过东西」的时间；added_at 是建壳时间，不能拿它把老会话续命。
+function lastActivityOf(c) {
+  const read = Math.max(Number(c.last_sync) || 0, Number(c.last_epoch) || 0);
+  return read || Number(c.added_at) || 0;
+}
 /** 缺口来源码；当前只有「停机太久、只回看 2 小时」这一种。 */
 const GAP_SOURCES = ["backlog"];
 /** 插件壳支持的平台；config.platforms 是启用开关，缺省只开飞书 / 企微。 */
@@ -319,6 +358,128 @@ function normalizeGap(g) {
   };
 }
 
+/** 写盘精简：null/""/空数组/空对象不落盘；对象里的空字段递归清掉（spec 0075）。 */
+function compactForWrite(input) {
+  if (Array.isArray(input)) return input.filter((x) => !isEmptyForWrite(x)).map((x) => (
+    x && typeof x === "object" ? compactForWrite(x) : x
+  ));
+  if (!input || typeof input !== "object") return input;
+  const out = {};
+  for (const [k, v] of Object.entries(input)) {
+    if (isEmptyForWrite(v)) continue;
+    out[k] = v && typeof v === "object" ? compactForWrite(v) : v;
+  }
+  return out;
+}
+
+function isEmptyForWrite(v) {
+  return v === null || v === "" || v === undefined
+    || (Array.isArray(v) && v.length === 0)
+    || (v && typeof v === "object" && Object.keys(v).length === 0);
+}
+
+/** 与读端缺省值逐字段比较：等于缺省值的子字段不落盘（duty/command/wake 等固定形状）。 */
+function slimAgainstTemplate(v, def) {
+  if (Array.isArray(v)) return v.filter((x) => !isEmptyForWrite(x));
+  if (!v || typeof v !== "object") return v;
+  const out = {};
+  for (const [k, x] of Object.entries(v)) {
+    const d = def && typeof def === "object" ? def[k] : undefined;
+    if (x === d) continue;
+    if (x && typeof x === "object" && !Array.isArray(x)) {
+      const sub = slimAgainstTemplate(x, d);
+      if (Object.keys(sub).length) out[k] = sub;
+      continue;
+    }
+    if (isEmptyForWrite(x)) continue;
+    out[k] = x;
+  }
+  return out;
+}
+
+/**
+ * 单个会话的写盘形态：与 normalizeChat 的缺省值相等的字段省略，非值守会话不留
+ * recent/seen（10 条预览 + 50 个去重 ID 是体积大头），读回时由 normalizeChat 补默认。
+ * 值守会话的最近消息也只写非空字段，飞书链接只存 position（spec 0076）。
+ */
+function slimChatForWrite(chat, tpl) {
+  const watching = !!chat.watching;
+  const out = {};
+  for (const [k, v] of Object.entries(chat)) {
+    // 身份键必须落盘：normalizeChat 靠 platform/chat_id 识别会话，kind/name 是面板显示。
+    if (k === "platform" || k === "chat_id" || k === "name" || k === "kind") { out[k] = v; continue; }
+    const def = tpl[k];
+    if (v === def && !(v && typeof v === "object" && !Array.isArray(v))) continue;
+    if (k === "recent") {
+      if (!watching || !Array.isArray(v) || !v.length) continue;
+      out.recent = v.map((m) => slimMessageForWrite(m, chat.platform, chat.chat_id));
+      continue;
+    }
+    if (k === "seen") {
+      if (watching && Array.isArray(v) && v.length) out.seen = v;
+      continue;
+    }
+    if (Array.isArray(v)) { if (v.length) out[k] = v; continue; }
+    if (v && typeof v === "object") {
+      // duty/command/progress 这类空壳：与模板逐字段相等就整个省掉。
+      if (def && typeof def === "object" && JSON.stringify(v) === JSON.stringify(def)) continue;
+      const sub = slimAgainstTemplate(v, def);
+      if (Object.keys(sub).length) out[k] = sub;
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
+/** 一条最近消息的写盘形态：空字段不写；飞书链接折成 position（spec 0076）。 */
+function slimMessageForWrite(m, platform, chatId) {
+  if (!m || typeof m !== "object") return m;
+  const out = {};
+  for (const [k, v] of Object.entries(m)) {
+    if (k === "app_link") continue;
+    if (k === "delivered_at" && !Number(v)) continue;
+    if (isEmptyForWrite(v)) continue;
+    out[k] = v && typeof v === "object" ? compactForWrite(v) : v;
+  }
+  const link = String(m.app_link || "");
+  if (platform === "feishu" && link) {
+    const prefix = `${FEISHU_LINK_PREFIX}${chatId}&position=`;
+    const pos = link.startsWith(prefix) ? Number(link.slice(prefix.length)) : 0;
+    if (Number.isFinite(pos) && pos > 0) { out.app_pos = pos; return out; }
+  }
+  if (link) out.app_link = link;
+  return out;
+}
+
+/** desk 瘦身：baseline_group_ids 与 baselines.<平台>.group_ids 是同一份数据，只留后者；
+ * 基线群 ID 只用于成员判定，写盘改存 64 位指纹（spec 0076）。 */
+function slimDeskForWrite(desk) {
+  const out = { ...desk };
+  delete out.baseline_group_ids;
+  if (out.baselines && typeof out.baselines === "object") {
+    const base = {};
+    for (const [p, b] of Object.entries(out.baselines)) {
+      if (!b || typeof b !== "object") continue;
+      const next = { ...b };
+      if (Array.isArray(b.group_ids) && b.group_ids.length) {
+        next.group_hashes = [...new Set(b.group_ids.map(groupHash))].sort();
+        next.group_count = b.group_ids.length;
+        delete next.group_ids;
+      }
+      if (Array.isArray(next.group_hashes) && next.group_hashes.length) {
+        // 3,733 个 12 字符的字符串逐条写太占地方：拼成一段 blob（spec 0076）。
+        next.group_hash_blob = Buffer.concat(next.group_hashes.map((h) => Buffer.from(h, "base64")))
+          .toString("base64");
+        delete next.group_hashes;
+      }
+      base[p] = next;
+    }
+    out.baselines = base;
+  }
+  return compactForWrite(out);
+}
+
 /**
  * recent 的保留规则：上下文只留最新 10 条，但**未投递的命中**一直保住（硬上限 50）。
  * 旧的「一律 10 条」会在突发时把还没交给 agent 的 @ 挤掉（spec 0065）。
@@ -414,6 +575,8 @@ export class State {
           full_at: Math.max(0, Number(b.full_at) || 0),
           group_ids: Array.isArray(b.group_ids)
             ? b.group_ids.map(String).filter(Boolean).slice(0, 10000) : [],
+          // 0076 起只写指纹：读端两种都认，旧文件（只有 group_ids）照常工作。
+          group_hashes: normalizeGroupHashes(b),
         };
       }
       // 存量只记过飞书基线：先把它认成飞书的，避免升级后重跑完整基线。
@@ -469,13 +632,21 @@ export class State {
   save() {
     if (!this.loaded) this.load();
     this.ensureDir();
-    const text = JSON.stringify(this.data, null, 2) + "\n";
-    try {
-      if (fs.existsSync(this.statePath)) {
-        fs.copyFileSync(this.statePath, this.bakPath);
-        try { fs.chmodSync(this.bakPath, 0o600); } catch { /* best effort */ }
-      }
-    } catch { /* backup is best effort */ }
+    // 写端瘦身（spec 0075）：非值守会话不留 recent/seen、默认值不落盘、紧凑序列化。
+    // 读端 normalizeChat 会把省略的字段按 kind 默认补回来，所以不需要升 STATE_VERSION。
+    const text = JSON.stringify(this.slimForWrite()) + "\n";
+    // 备份节流：每次全量拷贝一份 2MB+ 的旧文件没有意义，10 分钟一份足够回滚。
+    const nowMs = Date.now();
+    if (!this.bakAt || nowMs - this.bakAt >= BAK_MIN_INTERVAL_MS) {
+      try {
+        if (fs.existsSync(this.statePath)) {
+          fs.copyFileSync(this.statePath, this.bakPath);
+          try { fs.chmodSync(this.bakPath, 0o600); } catch { /* best effort */ }
+          // 只有真的拷过才计时：进程首次启动时还没有 state.json，不该把节流窗口浪费掉。
+          this.bakAt = nowMs;
+        }
+      } catch { /* backup is best effort */ }
+    }
     const tmp = this.statePath + ".tmp." + process.pid + "." + Date.now();
     try {
       fs.writeFileSync(tmp, text, { mode: 0o600 });
@@ -484,6 +655,47 @@ export class State {
       try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { /* best effort */ }
     }
     try { fs.chmodSync(this.statePath, 0o600); } catch { /* best effort */ }
+  }
+
+  /** 写盘用的瘦身视图；不修改内存中的 this.data（面板读到的仍是完整对象）。 */
+  slimForWrite() {
+    const tpl = {
+      p2p: this.normalizeChat({ platform: "feishu", chat_id: "__template__", kind: "p2p" }, ""),
+      group: this.normalizeChat({ platform: "feishu", chat_id: "__template__", kind: "group" }, ""),
+    };
+    const chats = {};
+    for (const [key, chat] of Object.entries(this.data.chats || {})) {
+      chats[key] = slimChatForWrite(chat, tpl[chat.kind === "group" ? "group" : "p2p"]);
+    }
+    const out = { ...this.data, version: STATE_VERSION, chats };
+    out.desk = slimDeskForWrite(this.data.desk || {});
+    return out;
+  }
+
+  /** 修剪非值守会话壳（spec 0075）：30 天没动静 + 超过上限两步，返回删掉的个数。 */
+  pruneInactive({ days = PRUNE_IDLE_DAYS, maxChats = PRUNE_MAX_CHATS } = {}) {
+    if (!this.loaded) this.load();
+    const chatList = Object.entries(this.data.chats || {});
+    const now = Date.now() / 1000;
+    const cutoff = now - days * 86400;
+    let pruned = 0;
+    const keep = (c) => c.watching || c.blocked || c.target || c.dsh_session;
+    for (const [key, c] of chatList) {
+      if (keep(c)) continue;
+      const last = lastActivityOf(c);
+      if (last > 0 && last < cutoff) { delete this.data.chats[key]; pruned += 1; }
+    }
+    const left = Object.keys(this.data.chats || {}).length;
+    if (left > maxChats) {
+      const idle = chatList
+        .filter(([key, c]) => this.data.chats[key] && !keep(c))
+        .sort(([, a], [, b]) => lastActivityOf(a) - lastActivityOf(b));
+      for (const [key] of idle.slice(0, left - maxChats)) {
+        delete this.data.chats[key];
+        pruned += 1;
+      }
+    }
+    return pruned;
   }
 
   normalizeChat(input, fallbackSendMode = "") {
@@ -584,7 +796,12 @@ export class State {
     for (const m of (Array.isArray(input.recent) ? input.recent : [])) {
       if (!m || !m.msg_id || seenIds.has(m.msg_id)) continue;
       seenIds.add(m.msg_id);
-      chat.recent.push(normalizeMessage(m));
+      const msg = normalizeMessage(m);
+      // 写盘只存了飞书跳转位置（spec 0076）：读回时按会话重建完整链接。
+      if (!msg.app_link && platform === "feishu" && Number(m.app_pos) > 0) {
+        msg.app_link = feishuMessageLink(chatId, Number(m.app_pos));
+      }
+      chat.recent.push(msg);
     }
     chat.recent = trimRecent(chat.recent);
     // 旧 state 没有 seen 环：用 recent 里的消息 ID 播种，保证「触发过的消息」有记录。

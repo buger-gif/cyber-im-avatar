@@ -7,6 +7,8 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
+import { State } from "../lib/state.js";
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(HERE, "..", "scripts", "migrate-state.mjs");
 
@@ -72,9 +74,13 @@ test("migration keeps latest 10, target markers, group timer=-1 and new config",
   assert.equal(a.recent.length, 10);
   assert.equal(a.recent[0].msg_id, "m11");
   assert.equal(a.recent[0].content, "正文11");
-  assert.equal(a.recent[1].content, ""); // replied -> pointer only
+  assert.equal(a.recent[1].content, undefined); // replied -> pointer only，空字段不落盘（spec 0076）
   const g = state.chats["feishu:oc_g"];
-  assert.equal(g.timer, -1);
+  // spec 0075 写盘会省略与默认值相同的字段（群 timer=-1），按加载后的语义断言。
+  assert.equal(g.timer, undefined);
+  const loaded = new State(dir);
+  loaded.load();
+  assert.equal(loaded.getChat("feishu", "oc_g").timer, -1);
   assert.equal(state.config.poll.interval_min, 10);
   assert.equal(state.config.poll.per_chat_limit, 5);
   assert.equal(state.config.dsh.timeout, 120);

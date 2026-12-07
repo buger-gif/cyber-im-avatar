@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { DEFAULT_CONFIG, State } from "../lib/state.js";
+import { DEFAULT_CONFIG, groupHash, State } from "../lib/state.js";
 import { Poller } from "../lib/poller.js";
 import * as duty from "../lib/duty.js";
 
@@ -1703,7 +1703,13 @@ test("first refresh does a full Feishu baseline and stores full_baseline_at", as
   assert.equal(adapter.listArgs[0].opts.all, true);
   assert.ok(state.data.desk.baseline_at > 0);
   assert.ok(state.data.desk.full_baseline_at > 0);
-  assert.deepEqual(state.data.desk.baseline_group_ids.sort(), ["oc_old_1", "oc_old_2"]);
+  // spec 0076：基线群 ID 只写 64 位指纹，不再写原文（旧字段 baseline_group_ids 也不写）。
+  const base = state.data.desk.baselines.feishu;
+  assert.deepEqual(base.group_ids, []);
+  assert.deepEqual(base.group_hashes.sort(), [groupHash("oc_old_1"), groupHash("oc_old_2")].sort());
+  assert.equal(base.group_count, 2);
+  assert.equal(base.has("oc_old_1"), true);
+  assert.equal(base.has("oc_not_in_baseline"), false);
   assert.equal(state.getChat("feishu", "oc_old_1").duty.state, "none");
   assert.equal(state.getChat("feishu", "oc_old_2").duty.state, "none");
 });

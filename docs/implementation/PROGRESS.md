@@ -5,12 +5,13 @@
 
 ## 更新时间
 
-2026-12-07（0073 会话内开值班已实现并归档：agent 会话里显式调 `im_watch` 开值班；发送不再自动改值守；自动测试 512 绿，quick gate 通过；真机工具注册未验）
+2026-12-07（0074 / 0075 / 0076 已实现并归档：截断不推进游标、逐会话 `fetchSince` 补拉、水位钉回未读起点；state 写端紧凑 + 默认值省略 + 30 天修剪 + 只给值守会话留指针、飞书链接存 position、基线群存指纹，副本 2.42MB → 0.82MB → 0.39MB；自动测试 520 绿，quick gate 通过；真机补拉耗时与面板指标展示未验）
 
 ## 最近批次
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-07 | 拉取抖动 + 状态两轮瘦身（0074 / 0075 / 0076，已归档）：流截断时平台游标钉在窗口起点、按会话 `fetchSince` 补拉、`capEpoch` 把会话水位钉回未读起点；state 紧凑 + 省略默认值 + 非值守会话不落 `recent` / `seen` + `.bak` 节流 + 30 天 / 2000 修剪；再只给值守会话留指针、飞书链接存 `position`、基线群存 `group_hash_blob`；副本 2,474,785 B → 392,880 B（chats 470 → 295），往返一致 | `dsh-plugin/lib/{poller,state,im}.js`、`dsh-plugin/tests/{stream,state,poller,im,migrate}.test.mjs`、`docs/specs/contracts/02-storage.md`、`docs/specs/archive/{0074-拉取抖动兜底,0075-状态文件瘦身,0076-值守状态再瘦身}.md`、`CHANGELOG.md` |
 | 2026-12-07 | 会话内开值班（0073，已归档）：agent 任务里本人说「把某人开成值班」，agent 显式调 `im_watch` 完成；只认本机已同步会话，歧义回候选；发送路径保持原样、不自动改值守；不做自动分诊、不新增发送工具 | `dsh-plugin/lib/{app,turns,turn-log,watch-tool,index}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`dsh-plugin/tests/{app,turns,watch-tool}.test.mjs`、`docs/specs/contracts/01-api.md`、`SKILL.md`、`dsh-plugin/README.md`、`docs/specs/archive/0073-会话内开值班.md`、`CHANGELOG.md` |
 | 2026-12-01 | 0.31.0 发布（0072 指令结论回 IM 进版）：本人从 IM 下的指令，结论按发送方式回到该会话（群里回群），草稿审批仍先留草稿；Trusted Publishing run [46668253467](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46668253467) 成功（4m33s），npm latest 0.31.0，tag `v0.31.0`，市场索引指向 0.31.0 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`docs/specs/archive/0072-指令结论回IM.md` |
 | 2026-12-01 | 指令结论回 IM（0072，已归档）：载荷删掉「默认只在本地处理」，本人从 IM 下的指令按发送方式把结论回到那个会话（群里回群）；草稿审批仍是草稿；仍不 @ 本人、不为「收到」发言；ADR 0022 | `dsh-plugin/lib/prompt.js`、`dsh-plugin/tests/{prompt-rules,turns}.test.mjs`、`SKILL.md`、`dsh-plugin/README.md`、`docs/decisions/implemented/0022-指令结论回IM会话.md`、`docs/specs/archive/0072-指令结论回IM.md`、`CHANGELOG.md` |
@@ -37,30 +38,29 @@
 
 ## 当前断点
 
+- **0074 / 0075 / 0076 已归档（已验收）**：截断不推进游标、逐会话 `fetchSince` 补拉、`capEpoch` 钉回未读水位；
+  state 两轮瘦身（省略默认值、非值守不落 `recent` / `seen`、`.bak` 节流、30 天 / 2000 修剪、只给值守会话留指针、
+  飞书链接存 position、基线群存指纹）。520 + 217 绿、quick gate 通过、副本 2.42MB → 0.39MB；真机挂账。
 - **0073 已归档（已验收）**：agent 会话里显式调 `im_watch` 开值班，发送不自动改值守；
   `already` 与 `trigger` 已落；512 绿，quick gate 通过，宿主重启后生效，真机工具注册挂账。
 - **0072 已归档（已验收）**：本人从 IM 下的指令，结论按发送方式回到指令所在的 IM 会话（私聊回私聊、
   群里回群）；载荷删掉「默认只在本地处理」，仍不 @ 本人自己、不为「收到」发言；502 绿，宿主重启后生效，真机挂账。
-- **0.31.0 已发布**：npm latest 0.31.0、tag `v0.31.0`，Trusted Publishing run
-  [46668253467](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46668253467) 成功（4m33s），0072 进版，市场索引指向 0.31.0；改的是插件后端，宿主重启后生效。
-- **0070 已归档（已验收）**：回复里的 @ 改用结构化 mention（`<at user_id="ou_..."></at>`），手打 `@名字` 不再出现；references / 排障 / 工作本示例同步；Python 217 绿，真机发送挂账。
 - **市场收录与描述**：条目 PR [#11669](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/11669) 已合并；npm 描述、README、自托管索引（`--source npm`）、awesome 条目（描述更新 PR [#18426](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/18426) 等评审）口径一致——默认沉默、承诺边界、值守生命周期、进度卡发信即撤回。
 - **验证环境**：3080 用 `IM_STANDIN_DIR=/tmp/im-standin-accept` 隔离状态；没有向真实客户外发。
 
 ## 挂账（按优先级）
 
-1. **0065 真机复核（中优先）**：①水群里 @ 自己后刷 300 条，120 秒内起 turn、载荷含该 @ 且只一次，
-   `/api/status` 请求计数从 30/分钟降到个位数；②停进程 10 分钟再启，确认只补最近 10 分钟、不会一次
-   拉起一堆会话（`out-of-window` + `seen` + 每分钟 5 个会话兜底）；③话题群线程回复里的 @ 是否被流
-   返回，返回不了就记进 `references/feishu.md` 并另开 spec。
-2. **0063 / 0071 桌面 app 复核（低优先）**：0063 已在隔离 0.2.2-rc.5 宿主验过；下次重启桌面 app
+1. **0074 / 0075 / 0076 真机复核（中优先）**：重启后跑一轮真实截断（停 >10 分钟），确认
+   `runtime.streams.feishu.backfilled` +1、`overflow_ok=true`、私聊 @ 不丢、面板显示新字段；state 降到 0.4MB 量级、
+   `.bak` 不重拷、飞书消息链接在面板仍可点开。
+2. **0065 真机复核（中优先）**：①水群 @ 自己后刷 300 条，120 秒内起 turn、载荷含该 @ 且只一次，计数降到个位数；
+   ②停进程 10 分钟再启只补最近 10 分钟（`out-of-window` + `seen` + 每分钟 5 个会话兜底）；③话题群线程回复里的
+   @ 是否被流返回，不能就记进 `references/feishu.md` 并另开 spec。
+3. **0063 / 0071 桌面 app 复核（低优先）**：0063 已在隔离 0.2.2-rc.5 宿主验过；下次重启桌面 app
    后任选一个会话按「思考阶段停止 → 再发一条」复核，并等一次空收尾（流自己断掉）确认下一轮
    不再 400，顺带确认侧边栏值守收发不受影响。
-3. **0062 真机两项**：面板「加入值守」看一次开场载荷（应 ≤30 行、口径 18 行）、一次真实命中
-   仍按发送方式起草 / 发送；自动测试已覆盖快照与预算，真机等用户在场时补。
-4. **0062 残留（低频）**：会话压缩后只补口径 / 运行形态 / 记忆路径 / 硬门，不重新注入
-   `/cyber-im-avatar` 手势；若规则正文恰被压缩掉，最坏表现是沉默或停手（安全侧）。彻底解决
-   需评估压缩后补手势的 token 成本，下次做载荷相关 spec 时一起看。
+4. **0062 真机 / 残留（低频）**：面板「加入值守」看一次开场载荷（应 ≤30 行）、一次真实命中按发送方式起草；
+   压缩后只补口径 / 运行形态 / 记忆路径 / 硬门、不重注手势，彻底解决要评估 token 成本，下次载荷 spec 一起看。
 5. **0067 真机（中优先）**：钉钉测试会话跑「双 ID → 命中 → 引用 → 媒体 → 回执 → 发送」；
    企微跑「cursor 三页 → 媒体 → 发送身份」；0013 / 0017 的真实平台媒体同批补，不主动外发。
 6. **历史待回清理**：旧库迁移带来的约 50 条 pending 是否一次清掉，待用户拍板。
@@ -77,7 +77,7 @@
 1. 等 awesome-dsh-plugin 描述更新 PR #18426 合并；评审要求改就推同一分支，不重开 PR。
 2. 等真实客户消息 / 媒体命中；只观察，不主动给真实客户或会话外的人发消息。
 3. 用户确认后清理历史待回；钉钉补真人闭环；补 0.5.0 屏蔽 UI 端到端截图。
-4. 0072 真机等用户重启宿主后验（自 @ 指令 → 结论回该会话）；0073 真机等宿主重启后验（工具列表出现 `im_watch`、agent 能按名字开值班）；下次发版前按 runbook 把 `prompt-stats` 读数抄进当日 log。
+4. 0072 / 0073 / 0074 / 0075 真机等用户重启宿主后验；下次发版前按 runbook 把 `prompt-stats` 读数抄进当日 log。
 
 ## 规则性提醒
 

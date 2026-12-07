@@ -14,7 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { isMention, PLATFORM_META } from "./im.js";
-import { chatKey, emptyCommandReply, SUPPORTED_PLATFORMS } from "./state.js";
+import { chatKey, emptyCommandReply, groupHash, SUPPORTED_PLATFORMS } from "./state.js";
 import * as duty from "./duty.js";
 import * as workspaces from "./workspaces.js";
 import {
@@ -473,8 +473,9 @@ export class Poller {
     const now = nowSec();
     const sinceRaw = Number(prev.since) || 0;
     const since = sinceRaw > now ? now - TRIGGER_WINDOW_SEC : sinceRaw;
+    // 每次重读上一轮尾部 120 秒：晚到 / 乱序落库的消息还能被看见，重复由 seen 去重。
     const start = since > 0
-      ? Math.max(since - 2, now - STREAM_MAX_LOOKBACK_SEC)
+      ? Math.max(since - STREAM_LOOKBACK_SEC, now - STREAM_MAX_LOOKBACK_SEC)
       : Math.max(0, now - STREAM_LOOKBACK_SEC);
     // 停摆超过 10 分钟：只回看 10 分钟，更早的记一笔截断，不假装读过。
     const capped = since > 0 && since < now - STREAM_MAX_LOOKBACK_SEC;
@@ -516,6 +517,9 @@ export class Poller {
       return { ok: false, skipped: true, error, fallback, ms: Date.now() - t0 };
     }
     const byId = new Map(targets.map((c) => [String(c.chat_id), c]));
+    // 截断的这一轮：会话水位只能停在窗口起点，不能越过没读到的区间。
+    // 否则慢车道 verify 会被 floor 过滤静默丢掉窗口更早的消息（17:37 @ 那次事故）。
+    const capEpoch = r.complete === false ? start : 0;
     const groups = new Map();
     let matched = 0;
     for (const m of r.items) {
@@ -525,13 +529,14 @@ export class Poller {
       groups.get(chat.chat_id).push(m);
       matched += 1;
     }
+    const incomplete = r.complete === false;
     let chats = 0;
     let added = 0;
     const touched = new Set();
     for (const [chatId, items] of groups) {
       if (this.stopped) break;
       touched.add(String(chatId));
-      const res = await this.finishChat(byId.get(chatId), items, { source: "stream" });
+      const res = await this.finishChat(byId.get(chatId), items, { source: "stream", capEpoch });
       if (res.fetched) {
         chats += 1;
         added += Number(res.new) || 0;
@@ -546,65 +551,78 @@ export class Poller {
       if (!this.state.pendingUndelivered(chat, DELIVER_BATCH).length) continue;
       await this.maybeWake(chat);
     }
-    const maxTs = Math.min(now, r.items.reduce((n, m) => Math.max(n, Number(m.ts_epoch) || 0), 0));
+    const cappedNow = r.complete === false || capped;
+    // 完整读完 → 游标推进到窗口终点（不是最后一条消息）；截断 → 停在窗口起点，
+    // 下一跳从同一处重读。两者都靠 seen 去重，不会重复投递。
     put({
-      since: maxTs > 0 ? Math.max(maxTs, start) : Math.max(Number(prev.since) || 0, now - STREAM_LOOKBACK_SEC),
+      since: r.complete === false ? start : now,
       at: now, ok: true, error: "", scanned: r.items.length, matched,
-      truncated_at: (r.complete === false || capped) ? now : (Number(prev.truncated_at) || 0),
-      // 对账计数由 finishChat 写在本轮里，这里不能覆盖掉。
+      truncated_at: cappedNow ? now : (Number(prev.truncated_at) || 0),
+      // 对账计数与补拉计数由 finishChat / 下面这段写在本轮里，这里不覆盖。
       missed: Number(runtime.streams?.[platform]?.missed) || Number(prev.missed) || 0,
+      backfilled: Number(prev.backfilled) || 0,
+      overflow_ok: incomplete ? false : (prev.overflow_ok ?? null),
     });
     this.state.save();
-    if (r.complete === false) await this.streamOverflow(targets, start, now, platform);
+    // 流结果被截断（分页没翻完 / 结果不完整）：对每个值守会话逐会话补拉本轮窗口。
+    // 只靠跨会话 @我 搜索会漏掉私聊（飞书 @搜索只覆盖群）。
+    let overflow = { n: 0, ok: true };
+    if (incomplete) {
+      overflow = await this.streamOverflow(targets, start, now, platform);
+      const cur = runtime.streams?.[platform] || {};
+      put({ ...cur, backfilled: (Number(cur.backfilled) || 0) + overflow.n, overflow_ok: !!overflow.ok });
+      this.state.save();
+    }
     return {
       ok: true, scanned: r.items.length, matched, chats, new: added,
       complete: r.complete, ms: Date.now() - t0,
     };
   }
 
-  /** 流被截断时只保证 @：一次跨会话 @我 搜索，其余靠慢车道对账。 */
+  /**
+   * 流结果不完整时的补拉：对每个值守会话按「本轮窗口」做一次区间读。
+   * 不从 poll_since 起读：它可能已经被推到窗口终点，那样被截断的区间就永远读不到了。
+   * 同时把 poll_since 压到窗口起点，慢车道 verify 会在下一轮把分页没翻完的部分再补一次，
+   * 已读过的消息由 seen 去重，不会重复投递。
+   * 不再用跨会话 @我 搜索兜底——飞书那条命令对私聊 @ 不可靠，漏了就是漏了。
+   */
   async streamOverflow(targets, start, end, platform = targets[0]?.platform || "feishu") {
-    const adapter = this.im.adapter(platform);
-    const ids = targets.map((c) => c.chat_id);
-    const chunks = [];
-    // 钉钉 +at-me 一次跨全部会话即可，不按会话拆成几十次调用。
-    if (platform === "dingtalk") chunks.push([]);
-    else for (let i = 0; i < ids.length; i += STREAM_MAX_IDS) chunks.push(ids.slice(i, i + STREAM_MAX_IDS));
-    const items = [];
-    for (const chunk of chunks) {
-      let r;
-      try {
-        r = await adapter.searchAtMe({
-          start: new Date(start * 1000), end: new Date(end * 1000), chatIds: chunk,
-        });
-      } catch (e) {
-        r = { ok: false, error: `${e?.name || "Error"}: ${e?.message || e}` };
-      }
-      if (!r?.ok) {
-        this.logError(platform, null, "stream overflow at-me: " + String(r?.error || "failed").slice(0, 160));
-        break; // 已拿到的分片照常补投，剩下的靠慢车道对账
-      }
-      items.push(...r.items);
-    }
-    const selfIds = this.selfIds(platform);
-    const names = this.selfNames(platform);
-    const allowed = new Set(ids.map(String));
-    const byChat = new Map();
-    for (const m of items) {
-      if (!isMention(m, selfIds, names) && !m.server_at_me) continue;
-      if (allowed.size && !allowed.has(String(m.chat_id))) continue;
-      const chat = this.state.getChat(platform, m.chat_id);
-      if (!chat || chat.blocked || !chat.watching) continue;
-      if (!byChat.has(m.chat_id)) byChat.set(m.chat_id, []);
-      byChat.get(m.chat_id).push(m);
-    }
+    const list = targets.filter((c) => c && !c.blocked && c.watching);
+    const queue = list.slice();
     let n = 0;
-    for (const [chatId, items] of byChat) {
-      const chat = this.state.getChat(platform, chatId);
-      const res = await this.finishChat(chat, items, { source: "overflow" });
-      if (res.fetched) n += 1;
-    }
-    return n;
+    let ok = true;
+    const worker = async () => {
+      while (queue.length && !this.stopped) {
+        const chat = queue.shift();
+        const adapter = this.im.adapter(chat.platform);
+        // 慢车道下一轮从这里重读：水位停在窗口起点，floor 过滤才放得过截断区间。
+        if (!Number(chat.poll_since) || Number(chat.poll_since) > start) chat.poll_since = start;
+        let r;
+        try {
+          r = await adapter.fetchSince(chat.chat_id, {
+            since: start, until: end, maxPages: STREAM_MAX_PAGES,
+          });
+        } catch (e) {
+          r = { ok: false, error: `${e?.name || "Error"}: ${e?.message || e}` };
+        }
+        if (!r?.ok) {
+          ok = false;
+          chat.last_error = String(r?.error || "overflow failed").slice(0, 300);
+          this.logError(chat.platform, chat.name || chat.chat_id, "overflow: " + chat.last_error);
+          continue;
+        }
+        const items = (r.messages || []).map((m) => ({
+          ...m, platform: chat.platform, chat_id: chat.chat_id,
+          is_self: this.isSelf(chat.platform, m.sender_id),
+        }));
+        const res = await this.finishChat(chat, items, { source: "overflow", capEpoch: start });
+        if (res.fetched) n += 1;
+      }
+    };
+    // 三路并发：31 个值守会话约 10 次往返就够，不给平台接口添堵。
+    await Promise.all([worker(), worker(), worker()]);
+    if (!ok) this.logError(platform, null, "stream overflow: 逐会话补拉未全部完成");
+    return { n, ok };
   }
 
   async whoami(platform, refresh = false) {
@@ -732,12 +750,21 @@ export class Poller {
         force: !!force, note,
       };
       // 保留 runtime.stream 等字段：整块替换会把流游标一起清掉。
+      // 每轮顺手修剪非值守会话壳（spec 0075）：30 天没动静 / 超总数上限才删，
+      // 值守中、被屏蔽、列表里、已绑会话的一律不动。
+      let pruned = 0;
+      try {
+        pruned = this.state.pruneInactive();
+      } catch (e) {
+        // 修剪是清理动作，坏了也不能耽误这一轮的状态落盘。
+        this.logError("state", null, "修剪非值守会话失败：" + String(e?.message || e).slice(0, 120));
+      }
       this.state.data.runtime = {
         ...(this.state.data.runtime || {}),
         cycles: this.cycles,
         last_cycle_at: this.lastCycleAt,
         last_cycle_ms: this.lastCycleMs,
-        last_result: this.lastResult,
+        last_result: { ...this.lastResult, pruned: Number(pruned) || 0 },
       };
       this.state.save();
       return { ok: true, ...this.lastResult };
@@ -758,14 +785,21 @@ export class Poller {
     b.full_at = Math.max(0, Number(b.full_at) || 0);
     b.group_ids = Array.isArray(b.group_ids)
       ? b.group_ids.map(String).filter(Boolean).slice(0, 10000) : [];
+    b.group_hashes = Array.isArray(b.group_hashes)
+      ? b.group_hashes.map(String).filter(Boolean).slice(0, 20000) : [];
     // 飞书旧字段是唯一的历史来源；新平台不借用。
     if (platform === "feishu") {
       if (!b.at && Number(desk.baseline_at) > 0) b.at = Number(desk.baseline_at);
       if (!b.full_at && Number(desk.full_baseline_at) > 0) b.full_at = Number(desk.full_baseline_at);
-      if (!b.group_ids.length && Array.isArray(desk.baseline_group_ids)) {
+      if (!b.group_ids.length && !b.group_hashes.length && Array.isArray(desk.baseline_group_ids)) {
         b.group_ids = desk.baseline_group_ids.map(String).filter(Boolean).slice(0, 10000);
       }
     }
+    // 0076：写盘只有指纹；成员判定两种形态都认，旧文件照常工作。
+    // 本轮刷新会改写这两个数组，所以每次判定现算，别缓存成闭包里的 Set。
+    b.group_count = Math.max(Number(b.group_count) || 0, b.group_ids.length, b.group_hashes.length);
+    b.has = (id) => b.group_ids.includes(String(id))
+      || (b.group_hashes.length > 0 && b.group_hashes.includes(groupHash(id)));
     return b;
   }
 
@@ -780,8 +814,7 @@ export class Poller {
     const fullByPlatform = {};
     for (const p of platforms) {
       const b = this.deskBaseline(p);
-      const needFull = !b.at || !b.full_at || b.group_ids.length === 0;
-      const baselineIds = new Set(b.group_ids);
+      const needFull = !b.at || !b.full_at || b.group_count === 0;
       if (needFull) {
         // 完整基线只取群，不把 3k+ p2p 灌进 state；结果只用于 baseline group IDs。
         try {
@@ -815,7 +848,7 @@ export class Poller {
       anyOk = true;
       for (const c of r.items) {
         const existed = !!this.state.getChat(p, c.chat_id);
-        const oldBaseline = !existed && baselineIds.has(String(c.chat_id || ""));
+        const oldBaseline = !existed && b.has(c.chat_id);
         // 不在 state 里的完整基线圈：日常刷新不再建行，直接跳过。
         if (oldBaseline && !needFull) continue;
         const chat = this.state.ensureChat(p, c.chat_id, { name: c.name, kind: c.kind });
@@ -837,11 +870,13 @@ export class Poller {
       const b = this.deskBaseline(p);
       if (!b.at) b.at = now;
       b.full_at = now;
-      b.group_ids = ids.slice(0, 10000);
+      b.group_ids = [];
+      b.group_hashes = [...new Set(ids.map(groupHash))].sort();
+      b.group_count = ids.length;
       if (p === "feishu") {
         if (!baselineBefore) desk.baseline_at = now;
+        // 旧的 baseline_group_ids 不再写：与 baselines.feishu.group_ids 重复（spec 0075）。
         desk.full_baseline_at = now;
-        desk.baseline_group_ids = [...b.group_ids];
       }
       fullSet = true;
       // 升级清理：0.18.0 把第一页之后的旧群排成了 added 事件；完整登记后这些不是新群。
@@ -971,6 +1006,8 @@ export class Poller {
       ...m, platform, chat_id: chatId,
       is_self: this.isSelf(platform, m.sender_id),
     }));
+    // 区间读没读全时，把会话水位压在已读到的最旧一条：慢车道下一轮从这里重试。
+    let capEpoch = 0;
     if (interval) {
       const epochs = messages.map((m) => Number(m.ts_epoch) || 0).filter((x) => x > 0);
       const newest = epochs.length ? Math.min(Math.max(...epochs), now) : 0;
@@ -982,7 +1019,10 @@ export class Poller {
           at: now, from: chat.poll_since,
           to: oldest || now, source: "backlog",
         };
-        if (oldest > 0) chat.poll_since = Math.max(1, oldest);
+        if (oldest > 0) {
+          chat.poll_since = Math.max(1, oldest);
+          capEpoch = oldest;
+        }
       } else {
         chat.poll_since = Math.max(newest, now - 10);
       }
@@ -1019,7 +1059,7 @@ export class Poller {
       return { fetched: true, new: 0, msgs: 0, baseline: true, woke: false, items: [] };
     }
     return this.finishChat(chat, messages, {
-      baseline, advance: wake || baseline, handleCommands, source,
+      baseline, advance: wake || baseline, handleCommands, source, capEpoch,
     });
   }
 
@@ -1050,7 +1090,7 @@ export class Poller {
 
   /** 分类 → 待投集合 → （可选）指令 → 唤醒。轮询与账号流共用这一段。 */
   async finishChat(chat, messages, {
-    baseline = false, advance = true, handleCommands = true, source = "poll",
+    baseline = false, advance = true, handleCommands = true, source = "poll", capEpoch = 0,
   } = {}) {
     const platform = chat.platform;
     const ident = this.identity[platform];
@@ -1063,7 +1103,7 @@ export class Poller {
     // 只有走到这里才算「读完了一个窗口」：fetch 失败的分支不会调用本函数（spec 0068）。
     chat.read_at = now;
     chat.last_error = "";
-    const result = this.process(chat, items, { baseline, platform, advance });
+    const result = this.process(chat, items, { baseline, platform, advance, capEpoch });
     // 对账补回来的消息：流没见过的，记一笔健康度（spec 0065）。
     if (source === "verify" && result.newIds.size) {
       const rt = this.state.data.runtime || (this.state.data.runtime = {});
@@ -1094,7 +1134,7 @@ export class Poller {
     };
   }
 
-  process(chat, messages, { baseline, platform, advance = true }) {
+  process(chat, messages, { baseline, platform, advance = true, capEpoch = 0 }) {
     // 企微群没有 @ 判定：旧 state 里的 mention 是空开关，落到全部消息并留一句提示。
     if (chat.platform === "wecom" && chat.kind === "group" && chat.wake_mode === "mention") {
       chat.wake_mode = "all";
@@ -1220,7 +1260,18 @@ export class Poller {
       // 水位只前进不后退；唯一例外是水位跑到了未来（时钟回拨 / 脏数据），允许用本轮最新值纠正。
       const prevEpoch = Number(chat.last_epoch) || 0;
       const implausible = prevEpoch > now + 60;
-      if (best && (implausible || best.epoch >= prevEpoch)) {
+      // 截断窗口先把水位钉在窗口起点（只升不降）：没读到的区间必须留给下一跳，
+      // 否则 verify 的 floor 会把它们静默过滤掉——17:37 私聊 @ 就是这么丢的。
+      const ceiling = capEpoch > 0 ? capEpoch : Infinity;
+      if (best && best.epoch > ceiling) {
+        // 截断窗口：水位钉在窗口起点（必要时回退），否则 verify 的 floor 会把窗口内
+        // 没读到的消息当成「已经读过」直接过滤掉——17:37 私聊 @ 就是死在这里。
+        if (chat.last_epoch !== ceiling) {
+          chat.last_epoch = ceiling;
+          chat.last_ts = "";
+          chat.last_msg_id = "";
+        }
+      } else if (best && (implausible || best.epoch >= prevEpoch)) {
         chat.last_epoch = best.epoch;
         chat.last_ts = best.ts;
         chat.last_msg_id = best.id;
@@ -2269,7 +2320,7 @@ export class Poller {
           return [p, {
             baseline_at: Number(b.at) || 0,
             full_baseline_at: Number(b.full_at) || 0,
-            groups: Array.isArray(b.group_ids) ? b.group_ids.length : 0,
+            groups: Number(b.group_count) || (Array.isArray(b.group_ids) ? b.group_ids.length : 0),
           }];
         })),
         last_sweep_at: Number(desk.last_sweep_at) || 0,

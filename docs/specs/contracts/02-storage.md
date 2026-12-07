@@ -14,7 +14,7 @@
 | version | number | 状态格式版本，当前 2；1→2 时把存量私聊的 `wake_mode` 从 `mention` 迁到 `all`（当时的真实行为），只迁一次 |
 | config | object | 见契约 03 |
 | paused | bool | 暂停定时轮询（不影响在飞 turn） |
-| runtime | object | `cycles` / `last_cycle_at` / `last_cycle_ms` / `last_result` / `streams` / `stream`；给体检页显示。`streams.<platform>` = `since`（该平台账号流游标）/ `at` / `ok` / `error` / `scanned` / `matched` / `truncated_at` / `missed`；`stream` 是飞书旧别名，首次写入时同步。丢了最多重读 2 分钟，慢车道会对账 |
+| runtime | object | `cycles` / `last_cycle_at` / `last_cycle_ms` / `last_result` / `streams` / `stream`；给体检页显示。`streams.<platform>` = `since`（该平台账号流游标）/ `at` / `ok` / `error` / `scanned` / `matched` / `truncated_at` / `missed` / `backfilled`（累计补拉条数）/ `overflow_ok`（最近一次截断补拉是否完整，`null`=还没发生）；`stream` 是飞书旧别名，首次写入时同步。完整读完游标推进到本轮窗口终点，截断时钉在窗口起点（窗口固定回看 120 秒、最长 10 分钟）；`truncated_at` 之后的漏读由逐会话 `fetchSince` 补拉，慢车道再对账 |
 | desk | object | 值守台的全局状态；见「desk 对象」 |
 | chats | object | `"<platform>:<chat_id>"` → 会话对象 |
 
@@ -55,7 +55,7 @@
 | last_warm_ok | bool/null | 最近一次保温轮结果；null = 没跑过或刚换过会话，失败不覆盖 `last_error` |
 | last_reset | object | `at` / `reason`；reason = `idle`（保温一次后第二个周期仍无新消息）/ `manual` / `workspace` / `missing`；`at=0` 表示没重开过 |
 | command | object | 最近一次「本人 @ 自己 + 启动关键词」的处理结果；见「command 对象」 |
-| poll_since | number | 时间窗读游标（epoch 秒，0=还没基线）：区间读从它开始，最多回看 10 分钟；成功才推进，失败不动；不完整时推到 now 并记 `gap`（spec 0065） |
+| poll_since | number | 时间窗读游标（epoch 秒，0=还没基线）：区间读从它开始，最多回看 10 分钟；成功读全才推进到 now，失败不动；不完整时压回最早未读（`oldest` 或本轮窗口起点）并记 `gap`（spec 0065 / 0074） |
 | verified_at | number | 最近一次慢车道对账（区间完整读）成功的时刻；0=还没对过账 |
 | read_at | number | 最近一次**成功读完一个窗口**的时刻（epoch 秒，0=还没读过）：轮询 / 账号流 / 对账 / 降级共享，fetch 报错的分支不写；缺口判定用它而不是 `poll_since`；老数据用 `last_sync` 播种（spec 0068） |
 | seen | array | 最近 50 个见过的 `msg_id`（最新在前），即「触发过的消息」记录：流与对账重读、重载后播种都靠它去重；老 state 用 `recent` 的 ID 播种 |
@@ -118,8 +118,8 @@
 | last_error | string | 最近一次值守台启动/判断错误 |
 | baseline_at | number | 第一次成功刷会话列表的时刻；之前已在的群=存量，不分诊/不清查 |
 | full_baseline_at | number | 第一次**完整**登记群列表的时刻；0=还需要一次完整分页（0.18.0 升级补全） |
-| baseline_group_ids | array | 飞书完整基线里的群 ID 集合（最多 10000）；日常刷新命中这些 ID 的旧群不再建行/排队 |
-| baselines | object | 分平台完整基线：`<platform>` → `{at, full_at, group_ids}`；飞书首次加载从旧 `baseline_at/full_baseline_at/baseline_group_ids` 迁移，钉钉 / 企微各跑各的，不能互相冒充 |
+| baseline_group_ids | array | 飞书完整基线里的群 ID 集合（最多 10000）；日常刷新命中这些 ID 的旧群不再建行/排队。写端已不再落盘（与 `baselines.feishu.group_ids` 重复，spec 0075），读端仍兼容旧文件 |
+| baselines | object | 分平台完整基线：`<platform>` → `{at, full_at, group_ids}`；飞书首次加载从旧 `baseline_at/full_baseline_at/baseline_group_ids` 迁移，钉钉 / 企微各跑各的，不能互相冒充。写端（spec 0076）把 `group_ids` 折成 `group_hash_blob`（每群 `sha256` 前 8 字节拼接后的 base64）与 `group_count`；读端两种形态都认，成员判定看指纹 |
 | last_sweep_at | number | 上一次 @ 清查时刻 |
 
 ## recent 里的一条消息
@@ -136,7 +136,7 @@
 | state | string | `new` / `opened` / `replied` / `ignored`；`cmd` 非 baseline 时记 `new`（进批次，但不进 `isPendingMessage`） |
 | skip | string | 没进唤醒批次的原因码，只在真的没叫醒时写：`baseline`（首次基线）/ `no-mention`（关注程度只盯 @我，这条没 @ 到本人）/ `you-replied`（这条之后本人自己发过话，视为已处理）；进批次的行为空串，老数据缺省为空串 |
 | msg_type | string | 平台消息类型（`text` / `image` / `file` / `post` …）；老数据缺省为空 |
-| app_link | string | 平台提供的“在 IM 客户端打开”链接（飞书 `message_app_link`）；没有为空 |
+| app_link | string | 平台提供的“在 IM 客户端打开”链接（飞书 `message_app_link`）；没有为空。写端（spec 0076）飞书只存链接里的 `position` 为 `app_pos`，读回按 `platform + chat_id` 重建完整链接；非飞书平台原样保留 |
 | media_id | string | 平台结构化媒体键（企微 `media_id`；飞书从 content 解析出的 `img_`/`file_` key，多个逗号分隔） |
 | media_paths | array | 插件下载后的本地绝对路径；只在命中唤醒时写入，清理失效文件时回写 |
 | reply_to | string | 这条消息引用的原消息 ID（飞书 `reply_to`）；空串=没有引用或平台不提供（spec 0053）；与 `content` 同生命周期，正文清空时一起清空 |
@@ -179,5 +179,6 @@ SQLite。`--fresh` 空状态启动，`--force` 才覆盖已有 state。
 - version 1 → 2：私聊开始读 `wake_mode`；加载 version 1 时把 `kind=p2p` 的 `mention` 一次性
   改成 `all`，否则存量私聊会静默变成只认 @。迁移在内存里做完，下一次落盘写回 `version: 2`。
 - 旧状态缺字段由 `State.load()` 补默认，损坏先读 `.bak`；`recent` 只裁已投递的行（未投递的命中
-  保留），正文是否保留只看 `state` 与 `kind`。
+  保留），正文是否保留只看 `state` 与 `kind`。写端（0075/0076）紧凑序列化、省略空值与归一化默认值，
+  非值守会话不落 `recent` / `seen`，飞书链接折 `app_pos`、基线群折 `group_hash_blob`；`STATE_VERSION` 不变。
 - 与 `docs/architecture/02-data.md §数据形状` 保持一致；那篇讲为什么，这篇讲是什么。

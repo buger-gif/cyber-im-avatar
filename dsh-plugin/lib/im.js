@@ -102,7 +102,7 @@ export const ADAPTERS = {
     cmd_list_since_user: ["im", "+chat-messages-list", "--user-id", "{chat_id}",
       "--order", "desc", "--page-size", "50", "--page-all", "--page-limit", "{page_limit}",
       "--start", "{start}", "--end", "{end}", "--no-reactions", "--as", "user"],
-    cmd_at_me: ["im", "+messages-search", "--is-at-me", "--chat-type", "group",
+    cmd_at_me: ["im", "+messages-search", "--is-at-me",
       "--start", "{start}", "--end", "{end}", "--page-all", "--page-limit", "20",
       "--no-reactions", "--format", "json"],
     // 本人 @ 自己的启动指令：跨群 / 私聊搜，只查本人发送且 @ 本人的消息。
@@ -1113,7 +1113,7 @@ export class Adapter {
   }
 
   /**
-   * 直接拉 @我 的消息（跨群）。飞书的 `--is-at-me` 也会带 @all，
+   * 直接拉 @我 的消息（跨群 / 私聊）。飞书的 `--is-at-me` 也会带 @all，
    * 调用方必须再用 isMention 过滤。没有该能力的平台返回 unsupported。
    */
   async searchAtMe({ start, end, chatIds = [] } = {}) {

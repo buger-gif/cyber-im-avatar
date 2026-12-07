@@ -272,7 +272,7 @@ STUB_IM_NETWORK = '''if args[:1] == ["im"]:
         f.write("im\\n")
     print(json.dumps({"ok": False, "identity": "user", "error": {
         "type": "network", "subtype": "transport",
-        "message": 'API call failed: Get "https://open.feishu.cn/open-apis/im/v1/messages?container_id=oc_c56748207171a8ce2744e7826f6ed313": dial tcp 1.2.3.4:443: i/o timeout'}}), file=sys.stderr)
+        "message": 'API call failed: Get "https://open.feishu.cn/open-apis/im/v1/messages?container_id=oc_0123456789abcdef0123456789abcdef": dial tcp 1.2.3.4:443: i/o timeout'}}), file=sys.stderr)
     sys.exit(1)
 '''
 
@@ -1186,7 +1186,7 @@ def test_doctor_path_network_retry():
     check("通路失败不再吞成空原因",
           "初始化水位失败: \n" not in out and "[fail] 通路: ERROR" not in out, out[:300])
     check("错误原文里的会话 ID 打码",
-          "oc_c56748207171a8ce2744e7826f6ed313" not in out, out[:300])
+          "oc_0123456789abcdef0123456789abcdef" not in out, out[:300])
     check("两次都失败仍判 fail（退出 2）", r.returncode == 2, f"rc={r.returncode}")
     shutil.rmtree(d, ignore_errors=True)
 
