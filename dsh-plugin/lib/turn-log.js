@@ -17,7 +17,7 @@ export const TURN_LOG_MAX_BYTES = 512 * 1024;
 export const TURN_LOG_RING = 200;
 
 const FIELDS = new Set([
-  "platform", "chat_id", "turn_id", "owner", "reason", "count",
+  "platform", "chat_id", "turn_id", "owner", "reason", "trigger", "count",
   "interrupted", "first_turn", "wait_ms", "ms", "ok", "adopted", "state",
 ]);
 

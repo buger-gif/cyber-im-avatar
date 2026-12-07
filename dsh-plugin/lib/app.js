@@ -423,7 +423,7 @@ export class App {
    * 「加入值守」= 现在就开始盯：补拉一次拿正文，再起一轮开场会话。
    * 任何失败都不影响 watching 已保存的事实，只把原因回给面板。
    */
-  async openAfterJoin(chat) {
+  async openAfterJoin(chat, { reason = "join" } = {}) {
     const platform = chat.platform;
     const chatId = chat.chat_id;
     if (chat.blocked) return { ok: false, reason: "blocked" };
@@ -451,7 +451,7 @@ export class App {
     const probeError = first && !first.fetched
       ? String(first.error || first.skipped || "拉取未成功").slice(0, 120) : "";
     try {
-      const r = await this.turns.open(chat, { reason: "join", probeError });
+      const r = await this.turns.open(chat, { reason, probeError });
       return { ok: !!r.ok, reason: r.reason || "", skipped: r.skipped || "" };
     } catch (e) {
       return { ok: false, reason: String(e?.message || e?.name || e).slice(0, 160) };
@@ -462,22 +462,31 @@ export class App {
     const platform = pick(q, body, "platform");
     const chatId = pick(q, body, "chat_id");
     if (!platform || !chatId) return { ok: false, reason: "bad_request" };
-    if (!this.supported(platform)) return this.unsupported(platform);
-    const name = pick(q, body, "name");
-    const kind = pick(q, body, "kind");
-    const workspace = pick(q, body, "workspace");
-    this.state.ensureChat(platform, chatId, {
-      name, kind, target: true,
+    const rawWatching = pick(q, body, "watching", undefined);
+    return this.watchChat(platform, chatId, {
+      reason: "join",
+      name: pick(q, body, "name"),
+      kind: pick(q, body, "kind"),
+      workspace: pick(q, body, "workspace"),
+      watching: rawWatching === undefined || rawWatching === ""
+        ? true : boolValue(rawWatching, true),
     });
+  }
+
+  /**
+   * 把会话置为值守并（按需）开场。面板与 agent 工具两条入口共用；
+   * reason 只用于日志，不落盘、不出 HTTP（spec 0073）。
+   */
+  async watchChat(platform, chatId, {
+    reason = "join", name = "", kind = "", workspace = "", watching = true,
+  } = {}) {
+    if (!this.supported(platform)) return this.unsupported(platform);
+    this.state.ensureChat(platform, chatId, { name, kind, target: true });
     if (workspace) {
       const applied = await this.applyWorkspace(platform, chatId, workspace);
       if (!applied.ok) return applied;
     }
-    const chat = this.state.ensureChat(platform, chatId, {
-      name, kind, target: true,
-    });
-    const rawWatching = pick(q, body, "watching", undefined);
-    const watching = rawWatching === undefined || rawWatching === "" ? true : boolValue(rawWatching, true);
+    const chat = this.state.ensureChat(platform, chatId, { name, kind, target: true });
     const wasWatching = !!chat.watching;
     chat.watching = watching;
     chat.target = true;
@@ -507,17 +516,20 @@ export class App {
       }
     }
     if (!watching) this.turns.cancel(platform, chatId, "unwatch");
-    this.recordUserDuty(chat, watching ? "watch" : "ignore");
+    const dutyReason = reason === "tool"
+      ? "你在 DSH 会话里开值班" : "你在面板设置";
+    this.recordUserDuty(chat, watching ? "watch" : "ignore", dutyReason);
     this.state.save();
     // 重复加入（已经盯上、会话也在）不重复开场，免得多跑一轮、甚至多回一条；
     // 但会话缺了（重开过/工作区漂移/会话丢失）就补开，别留空窗。
-    const open = watching && (!wasWatching || !chat.dsh_session)
-      ? await this.openAfterJoin(chat)
-      : null;
+    const already = watching && wasWatching;
+    const needOpen = watching && (!wasWatching || !chat.dsh_session);
+    let open = null;
+    if (needOpen) open = await this.openAfterJoin(chat, { reason });
     // 记忆文件放在开场轮之后 ensure：开场前的 pollChat 已把最近消息并进 recent，
     // 单聊才能按发送者推出对方的人物档案（spec 0035）。
     try { this.profiles.ensureMemory(platform, chat, this.selfId(platform)); } catch { /* best effort */ }
-    return { ok: true, chat: this.publicChat(chat), open, ...(notice ? { notice } : {}) };
+    return { ok: true, chat: this.publicChat(chat), open, already, ...(notice ? { notice } : {}) };
   }
 
   async unwatch(q, body = {}) {

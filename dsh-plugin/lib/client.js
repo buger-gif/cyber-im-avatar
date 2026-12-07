@@ -1654,6 +1654,12 @@ window.__ModuleLoader__.load({
         }, h("span", { class: "ims-ico", html: icon("sync", 13) }), "拉一次"),
         modeSelect(chat));
       wrap.appendChild(dhead);
+      if (!watched) {
+        wrap.appendChild(h("div", {
+          class: "ims-hint", style: "padding:4px var(--pad) 0",
+          text: "未值守：在 agent 会话里让我开值班，或选上面的「关注程度」；工作区在加入时生效",
+        }));
+      }
       wrap.appendChild(h("div", { class: "ims-hint", style: "padding:6px var(--pad) 0",
                                   text: "只显示最近 30 条；更早消息去 IM 客户端或 DSH 会话看" }));
       if (chat.command && chat.command.result) {

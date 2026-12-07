@@ -539,7 +539,8 @@ export class Turns {
     if (this.busy(chat.platform, chat.chat_id)) return { ok: true, skipped: "running" };
     // 被取消的旧轮仍在收尾时，_wake 会先 cancel 再 await done，然后开新轮。
     return this._wake(chat, {
-      interrupted: false, open: true, reason, dutyContext, probeError: String(probeError || ""),
+      interrupted: false, open: true, reason, dutyContext,
+      probeError: String(probeError || ""),
     });
   }
 
@@ -564,7 +565,7 @@ export class Turns {
   }
 
   async _wake(chat, { interrupted = false, batch = null, open = false, hadActive = false,
-    dutyContext = null, probeError = "" } = {}) {
+    reason = "join", dutyContext = null, probeError = "" } = {}) {
     const key = chatKey(chat.platform, chat.chat_id);
     const current = this.state.getChat(chat.platform, chat.chat_id) || chat;
     // 真实消息优先：正在启动的保温轮让位。
@@ -659,6 +660,7 @@ export class Turns {
       for (const p of people) seen.add(p.id);
       this.logTurn(opening ? "open" : "wake", current, {
         turn_id: turnId, count: messages.length, interrupted, first_turn: firstTurn,
+        ...(opening ? { trigger: reason } : {}),
       });
       // 值班单点优先；还没固化（未值守/老数据）时跟随新建默认。
       const sendMode = current.send_mode || this.state.data.config.send_mode_default || "draft";

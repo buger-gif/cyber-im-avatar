@@ -664,6 +664,33 @@ test("manual send uses the platform adapter and closes the pending pointer", asy
   assert.equal(chat.recent[0].content, "");
 });
 
+test("manual send never starts watch; opening duty is an explicit agent action", async () => {
+  const { app, state, calls } = makeApp();
+  const chat = state.ensureChat("feishu", "oc_send_p2p", { name: "示例对象 A", kind: "p2p" });
+  const out = await app.handle("/api/send", "POST", null, {
+    platform: "feishu", chat_id: "oc_send_p2p", text: "我先说一句",
+  });
+  assert.equal(out.body.ok, true);
+  assert.equal(out.body.watch, undefined, "发送响应不再夹带值守副作用");
+  assert.equal(chat.watching, false);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(calls.open, []);
+  assert.equal(calls.poll.length, 0, "不自动补拉、不自动开场");
+});
+
+test("watch reports already when the chat is already on duty with a session", async () => {
+  const { app, state, calls } = makeApp();
+  const chat = state.ensureChat("feishu", "oc_already", { name: "示例对象 E", kind: "p2p" });
+  chat.watching = true;
+  chat.timer = 1;
+  chat.dsh_session = "session_demo";
+  const q = new URLSearchParams("platform=feishu&chat_id=oc_already&watching=1");
+  const out = await app.handle("/api/watch", "GET", q);
+  assert.equal(out.body.ok, true);
+  assert.equal(out.body.already, true);
+  assert.deepEqual(calls.open, [], "已在值守就不重复开场");
+});
+
 test("GET routes accept query-string params like the contract says", async () => {
   const { app, state } = makeApp();
   const q = new URLSearchParams("platform=feishu&chat_id=oc_q&name=Query&kind=p2p&watching=1");

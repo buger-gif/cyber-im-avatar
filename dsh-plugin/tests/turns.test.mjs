@@ -143,6 +143,16 @@ test("open prompt for a DM reads the one file", () => {
   assert.match(p, /开场轮：读上下文与记忆/);
 });
 
+test("open records the tool trigger in the turn log without changing the payload", async () => {
+  const { dir, chat, host, turns } = setup({ reply: "收到" });
+  turns.turnLog = new TurnLog(dir, { logger: { warn() {} } });
+  await turns.open(chat, { reason: "tool" });
+  const text = host.followups[0].content[0].text;
+  await new Promise((r) => setTimeout(r, 10));
+  const opened = turns.turnLog.ring.find((e) => e.event === "open");
+  assert.equal(opened?.trigger, "tool", "排障时能看出这轮开场来自 agent 工具");
+});
+
 test("later wakes only append the new messages when the session already knows the policy", () => {
   const announced = {
     send_mode: "draft", wake_mode: "mention", cmd: false, rights: false, hard: true,

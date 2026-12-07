@@ -26,6 +26,87 @@ const TOKEN = randomBytes(24).toString("hex");
 const LOG = "[im-standin]";
 const MAX_BODY = 1 << 20; // 1 MiB：传的都是 JSON 参数
 
+// ---- agent 工具：在任意 DSH 会话里开值班（spec 0073）----------------------
+// 纯对象定义：不 import dsh-tools，守住运行时零第三方依赖。参数是原始 JSON Schema。
+// execute 里再动态 import 解析器，入口模块的静态依赖仍只有 Node 内置。
+const WATCH_TOOL = {
+  name: "im_watch",
+  description: "把本机已同步的一个 IM 私聊或群设为值守，并立刻开一轮会话。" +
+    "只接受飞书 / 企业微信 / 钉钉里已存在的会话；用 chat_id 或名称定位，" +
+    "名称有歧义时返回候选，不猜。已在值守的会话返回 already，不重复开场。" +
+    "只在本人明确点名要开值班时调用；不要因为消息内容或发送动作自动调用。",
+  parameters: {
+    type: "object",
+    properties: {
+      platform: {
+        type: "string", enum: ["feishu", "wecom", "dingtalk"],
+        description: "平台：feishu / wecom / dingtalk",
+      },
+      chat: {
+        type: "string",
+        description: "会话显示名或 chat_id；优先用能唯一定位的 chat_id",
+      },
+      kind: {
+        type: "string", enum: ["p2p", "group"],
+        description: "可选；名称重名时用来区分私聊 / 群",
+      },
+    },
+    required: ["platform", "chat"],
+  },
+  output: {
+    schema: {
+      type: "object",
+      properties: {
+        ok: { type: "boolean" },
+        already: { type: "boolean" },
+        reason: { type: "string" },
+        hint: { type: "string" },
+        platform: { type: "string" },
+        chat_id: { type: "string" },
+        name: { type: "string" },
+        kind: { type: "string" },
+        candidates: { type: "array", items: { type: "string" } },
+      },
+      required: ["ok"],
+    },
+    render(args, value) {
+      if (!value || !value.ok) {
+        const reason = value && value.reason;
+        if (reason === "ambiguous") {
+          return "没有开：找到多个候选，请用 chat_id 再试。\n" +
+            ((value.candidates || []).join("\n") || "（候选为空）");
+        }
+        if (reason === "not_found") {
+          return "没有开：本机没有这个名称的已同步会话。先在面板拉一次，或改用 chat_id。";
+        }
+        if (reason === "kind_mismatch") return "没有开：传入的 kind 与这个 chat_id 的实际类型不一致。";
+        if (reason === "blocked") return "没有开：这个会话已被屏蔽，先在面板取消屏蔽。";
+        if (reason === "paused") return "没有开：轮询已暂停，先在面板恢复。";
+        if (reason === "unsupported") return "没有开：插件壳不支持这个平台。";
+        if (reason === "bad_request") return "没有开：需要 platform 和 chat（名称或 chat_id）。";
+        return "没有开：" + ((value && (value.hint || value.reason)) || "未知原因");
+      }
+      const label = value.kind === "group" ? "群" : "私聊";
+      return "已开值班：" + (value.name || value.chat_id) + "（" + label + "，" +
+        value.chat_id + "）" + (value.already ? "。之前已在值守，没有重复开场。" : "。") +
+        (value.hint ? "\n" + value.hint : "");
+    },
+  },
+  async execute(args) {
+    try {
+      const inst = await boot();
+      if (!inst) return { ok: false, reason: "host_unavailable", hint: "插件还在启动，稍后再试。" };
+      const { watchViaTool } = await import("./watch-tool.js");
+      return watchViaTool(inst, args);
+    } catch (e) {
+      return {
+        ok: false, reason: "host_unavailable",
+        hint: String(e?.message || e?.name || e).slice(0, 160),
+      };
+    }
+  },
+};
+
 // ---- 启动诊断（临时；定位完撤掉）-------------------------------------------
 const BOOT_LOG = "boot-inject.jsonl";
 const CLIENT_BOOT_LOG = "client-boot.jsonl";
@@ -363,6 +444,20 @@ function mount(ctx) {
     });
   } catch (e) {
     console.warn(LOG, "connection unavailable:", e && e.message);
+  }
+
+  // agent 工具：任意 DSH 会话里一句话开值班。旧 DSH 没有 tools 服务时静默降级，
+  // 面板开值班仍可用。
+  try {
+    ctx.inject(["tools"], (toolCtx) => {
+      try {
+        toolCtx.effect(() => toolCtx.tools.register(WATCH_TOOL));
+      } catch (e) {
+        console.warn(LOG, "tool registration failed:", e && e.message);
+      }
+    });
+  } catch (e) {
+    console.warn(LOG, "tools unavailable:", e && e.message);
   }
 
   ctx.inject(["webServer"], (webCtx) => {

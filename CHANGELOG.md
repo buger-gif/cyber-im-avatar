@@ -1,5 +1,28 @@
 # Changelog
 
+## 未发布
+
+### 会话内开值班（spec 0073）
+
+> 在 DSH 的 agent 任务里，本人说「把某人的私聊开成值班」，agent 直接调 `im_watch` 完成；
+> 发送消息不再自动改值守状态。
+
+- **agent 工具 `im_watch`**：`platform`、`chat`、可选 `kind`。只解析本机已同步的会话，顺序为
+  chat_id → 名称精确 → 大小写不敏感精确 → 唯一子串；同名跨平台或多个候选回 `ambiguous`
+  列表，不猜；未找到回 `not_found`，让本人先拉一次或改用 chat_id。工具只开值班，不发消息。
+- **面板发送保持原样**：`/api/send` 不读写 `watching`，不返回 `watch`，也不再新增
+  `watch_on_send` 配置；之前设过的残留键被忽略，不影响老 state。
+- **开场不变**：工具触发的开场轮复用现有载荷与 `OPEN_NOTE`，不新增「本次由来」；turn 日志的
+  `open` 事件多 `trigger`（`join` / `tool`），便于排查入口。
+- **兼容**：`/api/watch` 响应多 `already`；无表结构迁移、无新配置键、无端口变化。
+
+### 验证情况与风险
+
+- **自动测试**：`cd dsh-plugin && node --test` 512 通过；`python3 tests/run_tests.py`
+  217 通过；`bash scripts/gate.sh --quick` 全绿。
+- **未做真机**：`im_watch` 是否出现在 DSH 工具列表、agent 能否按名字解析并开值班未在真实宿主
+  验过；改的是插件后端，宿主重启后生效。注册失败只降级为「无工具」，面板开值班不受影响。
+
 ## 0.31.0 — 2026-12-01
 
 ### 0.31.0：指令的结论回到 IM

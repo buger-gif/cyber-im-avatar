@@ -5,12 +5,13 @@
 
 ## 更新时间
 
-2026-12-01（0.31.0 已发布：0072 指令结论回 IM 进版；自动测试 502（Node）/ 217（Python）绿；企微 / 钉钉真机未验，风险见 references）
+2026-12-07（0073 会话内开值班已实现并归档：agent 会话里显式调 `im_watch` 开值班；发送不再自动改值守；自动测试 512 绿，quick gate 通过；真机工具注册未验）
 
 ## 最近批次
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-07 | 会话内开值班（0073，已归档）：agent 任务里本人说「把某人开成值班」，agent 显式调 `im_watch` 完成；只认本机已同步会话，歧义回候选；发送路径保持原样、不自动改值守；不做自动分诊、不新增发送工具 | `dsh-plugin/lib/{app,turns,turn-log,watch-tool,index}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`dsh-plugin/tests/{app,turns,watch-tool}.test.mjs`、`docs/specs/contracts/01-api.md`、`SKILL.md`、`dsh-plugin/README.md`、`docs/specs/archive/0073-会话内开值班.md`、`CHANGELOG.md` |
 | 2026-12-01 | 0.31.0 发布（0072 指令结论回 IM 进版）：本人从 IM 下的指令，结论按发送方式回到该会话（群里回群），草稿审批仍先留草稿；Trusted Publishing run [46668253467](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46668253467) 成功（4m33s），npm latest 0.31.0，tag `v0.31.0`，市场索引指向 0.31.0 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`docs/specs/archive/0072-指令结论回IM.md` |
 | 2026-12-01 | 指令结论回 IM（0072，已归档）：载荷删掉「默认只在本地处理」，本人从 IM 下的指令按发送方式把结论回到那个会话（群里回群）；草稿审批仍是草稿；仍不 @ 本人、不为「收到」发言；ADR 0022 | `dsh-plugin/lib/prompt.js`、`dsh-plugin/tests/{prompt-rules,turns}.test.mjs`、`SKILL.md`、`dsh-plugin/README.md`、`docs/decisions/implemented/0022-指令结论回IM会话.md`、`docs/specs/archive/0072-指令结论回IM.md`、`CHANGELOG.md` |
 | 2026-12-01 | 0.30.1 发布（0071 空收尾占位进版）：0063 只认 `interrupted`，流自己断掉按 `completed` 收尾的空 assistant 消息漏网，之后每轮 400；判定放宽到「任何无正文 / tool-call / image 的 assistant 消息」，占位文案改成对两种收尾都成立；Trusted Publishing run [46587280370](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46587280370) 成功（2m55s），npm latest 0.30.1，tag `v0.30.1`，市场索引指向 0.30.1 | `dsh-plugin/lib/guard.js`、`dsh-plugin/tests/guard.test.mjs`、`docs/specs/archive/0071-空收尾占位.md`、`CHANGELOG.md`、`dsh-plugin/market/index.json` |
@@ -36,16 +37,13 @@
 
 ## 当前断点
 
+- **0073 已归档（已验收）**：agent 会话里显式调 `im_watch` 开值班，发送不自动改值守；
+  `already` 与 `trigger` 已落；512 绿，quick gate 通过，宿主重启后生效，真机工具注册挂账。
 - **0072 已归档（已验收）**：本人从 IM 下的指令，结论按发送方式回到指令所在的 IM 会话（私聊回私聊、
   群里回群）；载荷删掉「默认只在本地处理」，仍不 @ 本人自己、不为「收到」发言；502 绿，宿主重启后生效，真机挂账。
-- **0067 已归档（已验收）**：钉钉 1.0.70 parity（双 ID / 目标路由 / 列表 / 区间 / @我 / 搜索 /
-  成员 / 引用 / 媒体 / 回执 / 账号流 / 启动扫描）与企微可用子集（最近群 / 全部消息 / 媒体）已写；488 绿，真机字段与授权差异挂账。
 - **0.31.0 已发布**：npm latest 0.31.0、tag `v0.31.0`，Trusted Publishing run
   [46668253467](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46668253467) 成功（4m33s），0072 进版，市场索引指向 0.31.0；改的是插件后端，宿主重启后生效。
-- **0068 已归档（已验收）**：缺口改按 `chats.read_at` 判定（安静群不再每轮记假缺口，提示按本会话只提一次）；开场补拉失败重试一次并如实写「补拉没成功」；自动测试 498 绿，契约 02 已同步；真机复现「开场补拉失败」的具体原因仍缺，下次出现会带着 `probeError` 进载荷。
-- **0069 已归档（已验收）**：默认禁止向当前值守会话之外发消息（含拉群、拉人、转发，同一人换渠道也算）；客户提出不代做，全自动不解除；硬门 130 → 158 字、压缩后仍自包含；500 绿，真机观察挂账。
 - **0070 已归档（已验收）**：回复里的 @ 改用结构化 mention（`<at user_id="ou_..."></at>`），手打 `@名字` 不再出现；references / 排障 / 工作本示例同步；Python 217 绿，真机发送挂账。
-- **0071 已归档（已验收）**：空收尾保护从「只看 `interrupted`」放宽到「任何无正文 / tool-call / image 的 assistant 消息」，补上 3/5 的漏网；502 绿，宿主重启后生效，真机观察挂账。
 - **市场收录与描述**：条目 PR [#11669](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/11669) 已合并；npm 描述、README、自托管索引（`--source npm`）、awesome 条目（描述更新 PR [#18426](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/18426) 等评审）口径一致——默认沉默、承诺边界、值守生命周期、进度卡发信即撤回。
 - **验证环境**：3080 用 `IM_STANDIN_DIR=/tmp/im-standin-accept` 隔离状态；没有向真实客户外发。
 
@@ -72,13 +70,14 @@
 9. **0069 真机观察（中优先）**：值守会话里让客户说「拉个群 / 把材料发给某某」，确认只在本会话回复并记 P1，不建群、不拉人、不给第三人发消息。
 10. **0070 真机（中优先）**：经用户批准后，在测试群发一条带 `<at user_id="ou_..."></at>` 的回复，`+messages-mget` 确认 `mentions` 非空、客户端可点击。
 11. **0072 真机（中优先）**：值守私聊与群里各发一条自 @ 指令，确认结论出现在该会话、没有 @ 自己；草稿审批档位下确认结论仍是草稿。
+12. **0073 真机（中优先）**：在 DSH 工具列表确认 `im_watch` 出现，并对一个已同步私聊说「把某人开成值班」，看实测回执；重名时先给候选。工具只开值班，不开场外发。
 
 ## 下一步
 
 1. 等 awesome-dsh-plugin 描述更新 PR #18426 合并；评审要求改就推同一分支，不重开 PR。
 2. 等真实客户消息 / 媒体命中；只观察，不主动给真实客户或会话外的人发消息。
 3. 用户确认后清理历史待回；钉钉补真人闭环；补 0.5.0 屏蔽 UI 端到端截图。
-4. 0072 真机等用户重启宿主后验（自 @ 指令 → 结论回该会话）；下次发版前按 runbook 把 `prompt-stats` 读数抄进当日 log。
+4. 0072 真机等用户重启宿主后验（自 @ 指令 → 结论回该会话）；0073 真机等宿主重启后验（工具列表出现 `im_watch`、agent 能按名字开值班）；下次发版前按 runbook 把 `prompt-stats` 读数抄进当日 log。
 
 ## 规则性提醒
 
