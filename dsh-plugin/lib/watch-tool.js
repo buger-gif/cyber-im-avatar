@@ -5,6 +5,8 @@
  * 不猜、不跨平台猜。调用本身仍走 App.watchChat()，与面板同一条路径。
  */
 
+import { resolveJoinDefault } from "./workspaces.js";
+
 const KINDS = new Set(["p2p", "group"]);
 
 function kindOf(chat) {
@@ -95,10 +97,15 @@ export async function watchViaTool(app, args = {}) {
   if (chat.blocked) {
     return { ok: false, reason: "blocked", hint: "这个会话已被屏蔽，先在面板取消屏蔽。" };
   }
+  // 与面板「加入值守」、IM「启动」、自动分诊同序：未绑定的会话按加入默认落工作区；
+  // 已绑定的会话传空串，watchChat 对它不动作，保持现状。
+  const workspace = chat.workspace
+    ? ""
+    : resolveJoinDefault(app.state.listChats(), app.state.data.config);
   let r;
   try {
     r = await app.watchChat(platform, chat.chat_id, {
-      reason: "tool", name: chat.name, kind: kindOf(chat),
+      reason: "tool", name: chat.name, kind: kindOf(chat), workspace,
     });
   } catch (e) {
     return { ok: false, reason: "watch_failed", hint: String(e?.message || e?.name || e).slice(0, 160) };

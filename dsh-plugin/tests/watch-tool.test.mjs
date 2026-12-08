@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
 import test from "node:test";
 
 import { resolveWatchTarget, watchViaTool } from "../lib/watch-tool.js";
+
+const WS = fs.realpathSync(os.tmpdir());
 
 const CHATS = [
   { platform: "feishu", chat_id: "oc_demo_a", name: "示例对象 A", kind: "p2p" },
@@ -54,8 +58,34 @@ test("tool: resolves a known p2p and calls the same watchChat with reason=tool",
   assert.equal(out.chat_id, "oc_demo_a");
   assert.equal(out.name, "示例对象 A");
   assert.deepEqual(calls.watch, [["feishu", "oc_demo_a", {
-    reason: "tool", name: "示例对象 A", kind: "p2p",
+    reason: "tool", name: "示例对象 A", kind: "p2p", workspace: "",
   }]]);
+});
+
+test("tool: unbound chat takes the configured join workspace", async () => {
+  const { app, calls } = fakeApp({
+    state: {
+      data: { paused: false, config: { join_workspace: WS } },
+      listChats: () => CHATS,
+    },
+  });
+  const out = await watchViaTool(app, { platform: "feishu", chat: "oc_demo_a" });
+  assert.equal(out.ok, true);
+  assert.equal(calls.watch[0][2].workspace, WS);
+});
+
+test("tool: an already bound chat is not rebound", async () => {
+  const { app, calls } = fakeApp({
+    state: {
+      data: { paused: false, config: { join_workspace: WS } },
+      listChats: () => [
+        { platform: "feishu", chat_id: "oc_demo_a", name: "示例对象 A", kind: "p2p", workspace: "/Users/me/old" },
+      ],
+    },
+  });
+  const out = await watchViaTool(app, { platform: "feishu", chat: "oc_demo_a" });
+  assert.equal(out.ok, true);
+  assert.equal(calls.watch[0][2].workspace, "", "已绑定的会话不覆盖");
 });
 
 test("tool: ambiguous, blocked, paused and unsupported all fail with a reason", async () => {

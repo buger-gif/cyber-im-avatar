@@ -5,12 +5,13 @@
 
 ## 更新时间
 
-2026-12-07（0074 / 0075 / 0076 已实现并归档：截断不推进游标、逐会话 `fetchSince` 补拉、水位钉回未读起点；state 写端紧凑 + 默认值省略 + 30 天修剪 + 只给值守会话留指针、飞书链接存 position、基线群存指纹，副本 2.42MB → 0.82MB → 0.39MB；自动测试 520 绿，quick gate 通过；0.32.0 已发布（npm latest、市场索引已指向），真机补拉耗时与面板指标展示未验）
+2026-12-08（0077 已归档：`im_watch` 开值班未绑工作区，现按加入默认绑定，已绑定的不覆盖；自动测试 522 绿、quick gate 通过）；2026-12-07（0074 / 0075 / 0076 已实现并归档：截断不推进游标、逐会话 `fetchSince` 补拉、水位钉回未读起点；state 写端紧凑 + 默认值省略 + 30 天修剪 + 只给值守会话留指针、飞书链接存 position、基线群存指纹，副本 2.42MB → 0.82MB → 0.39MB；自动测试 520 绿，quick gate 通过；0.32.0 已发布（npm latest、市场索引已指向），真机补拉耗时与面板指标展示未验）
 
 ## 最近批次
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-08 | 工具开值班绑加入工作区（0077，已归档）：`im_watch` 开的首个值守会话改按 `resolveJoinDefault` 绑加入默认工作区（与面板「加入值守」/ IM「启动」/ 自动分诊同序）；已绑定的不覆盖、空串不写绑定 | `dsh-plugin/lib/watch-tool.js`、`dsh-plugin/tests/watch-tool.test.mjs`、`docs/specs/archive/0077-工具开值班绑加入工作区.md`、`CHANGELOG.md` |
 | 2026-12-07 | 拉取抖动 + 状态两轮瘦身（0074 / 0075 / 0076，已归档）：流截断时平台游标钉在窗口起点、按会话 `fetchSince` 补拉、`capEpoch` 把会话水位钉回未读起点；state 紧凑 + 省略默认值 + 非值守会话不落 `recent` / `seen` + `.bak` 节流 + 30 天 / 2000 修剪；再只给值守会话留指针、飞书链接存 `position`、基线群存 `group_hash_blob`；副本 2,474,785 B → 392,880 B（chats 470 → 295），往返一致 | `dsh-plugin/lib/{poller,state,im}.js`、`dsh-plugin/tests/{stream,state,poller,im,migrate}.test.mjs`、`docs/specs/contracts/02-storage.md`、`docs/specs/archive/{0074-拉取抖动兜底,0075-状态文件瘦身,0076-值守状态再瘦身}.md`、`CHANGELOG.md` |
 | 2026-12-07 | 会话内开值班（0073，已归档）：agent 任务里本人说「把某人开成值班」，agent 显式调 `im_watch` 完成；只认本机已同步会话，歧义回候选；发送路径保持原样、不自动改值守；不做自动分诊、不新增发送工具 | `dsh-plugin/lib/{app,turns,turn-log,watch-tool,index}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`dsh-plugin/tests/{app,turns,watch-tool}.test.mjs`、`docs/specs/contracts/01-api.md`、`SKILL.md`、`dsh-plugin/README.md`、`docs/specs/archive/0073-会话内开值班.md`、`CHANGELOG.md` |
 | 2026-12-01 | 0.31.0 发布（0072 指令结论回 IM 进版）：本人从 IM 下的指令，结论按发送方式回到该会话（群里回群），草稿审批仍先留草稿；Trusted Publishing run [46668253467](https://github.com/buger-gif/cyber-im-avatar/actions/runs/46668253467) 成功（4m33s），npm latest 0.31.0，tag `v0.31.0`，市场索引指向 0.31.0 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`docs/specs/archive/0072-指令结论回IM.md` |
@@ -38,9 +39,8 @@
 
 ## 当前断点
 
-- **0074 / 0075 / 0076 已归档（已验收）**：截断不推进游标、逐会话 `fetchSince` 补拉、`capEpoch` 钉回未读水位；
-  state 两轮瘦身（省略默认值、非值守不落 `recent` / `seen`、`.bak` 节流、30 天 / 2000 修剪、只给值守会话留指针、
-  飞书链接存 position、基线群存指纹）。520 + 217 绿、quick gate 通过、副本 2.42MB → 0.39MB；真机挂账。
+- **0077 已归档（已验收）**：`im_watch` 开的值守会话改按 `resolveJoinDefault` 绑加入默认工作区（与面板 / IM「启动」/ 自动分诊同序）；已绑定的不覆盖、空串不写绑定；522 绿、quick gate 通过。
+- **0074 / 0075 / 0076 已归档（已验收）**：截断不推进游标、逐会话 `fetchSince` 补拉、`capEpoch` 钉回未读水位；state 两轮瘦身（省略默认值、非值守不落 `recent` / `seen`、`.bak` 节流、30 天 / 2000 修剪、只给值守会话留指针、飞书链接存 position、基线群存指纹）。520 + 217 绿、quick gate 通过、副本 2.42MB → 0.39MB；真机挂账。
 - **0073 已归档（已验收）**：agent 会话里显式调 `im_watch` 开值班，发送不自动改值守；
   `already` 与 `trigger` 已落；512 绿，quick gate 通过，宿主重启后生效，真机工具注册挂账。
 - **0072 已归档（已验收）**：本人从 IM 下的指令，结论按发送方式回到指令所在的 IM 会话（私聊回私聊、
