@@ -290,6 +290,17 @@ test("slow lane reconciles one interval read and delivers what the stream missed
   assert.equal(turns.wakes[0].opts.batch[0].msg_id, "r1");
 });
 
+test("one reconcile cycle covers every watched chat, no fixed cap (spec 0079)", async () => {
+  const { state, poller, adapter } = setup();
+  for (let i = 0; i < 35; i += 1) watched(state, "feishu", `oc_${i}`, "p2p");
+  adapter.sinceResult = () => ({ ok: true, complete: true, messages: [] });
+  const r = await poller.cycle({ force: true });
+  assert.equal(r.targets, 35);
+  assert.equal(r.verified, 35, "34 个会话被 30 的固定上限轮空过；这里一轮核完");
+  assert.equal(r.deferred, 0);
+  assert.equal(adapter.sinceCalls.length, 35, "每个会话都读到一次");
+});
+
 test("a 10-minute floor caps the interval read and leaves a gap for the rest", async () => {
   const { state, poller, adapter } = setup();
   const chat = watched(state, "feishu", "oc_dm", "p2p");

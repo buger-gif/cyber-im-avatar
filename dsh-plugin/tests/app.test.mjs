@@ -173,6 +173,22 @@ test("command keyword is writable through config and exposed per chat", async ()
   });
 });
 
+test("/api/chats tells the newest message apart from the last read (spec 0079)", async () => {
+  const { app, state } = makeApp();
+  const chat = state.ensureChat("feishu", "oc_times", { name: "示例", kind: "p2p" });
+  chat.watching = true;
+  chat.last_sync = 1700000000;
+  chat.recent = [
+    { msg_id: "m1", ts_epoch: 1700000050, content: "hi" },
+    { msg_id: "m2", ts_epoch: 1700000100, content: "yo" },
+  ];
+  const out = await app.handle("/api/chats", "GET");
+  const row = out.body.items.find((x) => x.chat_id === "oc_times");
+  assert.equal(row.poll_at, 1700000000, "上次读取");
+  assert.equal(row.last_msg_at, 1700000100, "最近消息");
+  assert.equal(row.streamed, false, "假轮询器没有 streamable 时按不走流处理，不抛");
+});
+
 test("command reply text is writable, capped and never silently truncated", async () => {
   const { app, state } = makeApp();
   let out = await app.handle("/api/config", "POST", null, {

@@ -37,8 +37,11 @@ const STREAM_LOOKBACK_SEC = 120;
 const STREAM_MAX_LOOKBACK_SEC = 10 * 60;
 const STREAM_MAX_PAGES = 4;
 const STREAM_MAX_IDS = 100;
-/** 慢车道对账：每轮最多核对多少个会话（按最久没核对排序；30 个会话 10 分钟全覆盖）。 */
-const VERIFY_MAX_PER_CYCLE = 30;
+/**
+ * 慢车道对账的时间预算（spec 0079）：一轮核对完所有值守会话，只在预算内起新的核对，
+ * 超出的顺延到下一轮——按最久没核对排序，不会饿死。34 个会话实测一轮约 20 秒。
+ */
+const VERIFY_BUDGET_MS = 45_000;
 /** 区间读最多回看 10 分钟（与对账节奏一致）；更早的记缺口，不回放。 */
 const INTERVAL_MAX_SEC = 10 * 60;
 /**
@@ -728,11 +731,19 @@ export class Poller {
           skipped += 1;
         }
       }
-      const due = streamTargets.slice()
-        .sort((a, b) => (Number(a.verified_at) || 0) - (Number(b.verified_at) || 0))
-        .slice(0, VERIFY_MAX_PER_CYCLE);
-      for (const chat of due) {
+      // 对账轮转（spec 0079）：一轮核完所有待核对会话，不再固定 30 个；只有预算耗尽
+      // 才把剩下的顺延，下一轮按 verified_at 最久优先接着核。
+      const queue = streamTargets.slice()
+        .sort((a, b) => (Number(a.verified_at) || 0) - (Number(b.verified_at) || 0));
+      let deferred = 0;
+      const verifyStart = Date.now();
+      for (let i = 0; i < queue.length; i += 1) {
         if (this.stopped) break;
+        if (Date.now() - verifyStart > VERIFY_BUDGET_MS) {
+          deferred = queue.length - i;
+          break;
+        }
+        const chat = queue[i];
         const r = await this.pollChat(chat.platform, chat.chat_id, {
           name: chat.name, kind: chat.kind, force: true, source: "verify",
         });
@@ -749,7 +760,7 @@ export class Poller {
       this.lastCycleAt = now;
       this.lastCycleMs = Date.now() - t0;
       this.lastResult = {
-        at: now, chats: got, new: added, skipped, targets: targets.length, verified,
+        at: now, chats: got, new: added, skipped, targets: targets.length, verified, deferred,
         paused_platforms: platforms.filter((p) => !usable.includes(p)),
         force: !!force, note,
       };

@@ -5,12 +5,13 @@
 
 ## 更新时间
 
-2026-12-09（运行态回复口径固定：本人（或面板里）问插件 / 分身的运行态、运行时在哪、一般情况，直接回「运行在 DSH 插件里」，不搜索、不查文档 / 进程 / 体检，不展开；问是否在跑 / 报故障走面板体检；非本人要求的生产改动只记日报 P1，不直接动代码 / 配置 / 重启 / 发布，本人明确要求的照常；独立只读审查（skill / plugin）收口，补载荷硬门生产例外、P1 判据与运行态边界；0.33.0 已发布（npm latest、tag `v0.33.0`、publish run 48237754808 成功、市场索引已指向））；2026-12-08（0077 已归档：`im_watch` 开值班未绑工作区，现按加入默认绑定，已绑定的不覆盖；自动测试 522 绿、quick gate 通过；0.32.1 已发布（npm latest、市场索引已指向，publish run 48036471053））；2026-12-07（0074 / 0075 / 0076 已实现并归档：截断不推进游标、逐会话 `fetchSince` 补拉、水位钉回未读起点；state 写端紧凑 + 默认值省略 + 30 天修剪 + 只给值守会话留指针、飞书链接存 position、基线群存指纹，副本 2.42MB → 0.82MB → 0.39MB；自动测试 520 绿，quick gate 通过；0.32.0 已发布（npm latest、市场索引已指向），真机补拉耗时与面板指标展示未验）
+2026-12-09（0079 对账全覆盖与心跳显示已实现、未发版：慢车道核对去掉 30 个固定上限，改 45 秒时间预算一轮核完、超出顺延记 `deferred`；面板头部改「检查于」取快车道、底栏加「慢车道对账 核对 n/targets」、会话卡改「最近消息 / 上次读取」；`/api/chats` 加 `last_msg_at` / `streamed`；534 测试绿、quick gate 通过；真机一轮 `verified=34` 待重启宿主后验）；2026-12-09（运行态回复口径固定：本人（或面板里）问插件 / 分身的运行态、运行时在哪、一般情况，直接回「运行在 DSH 插件里」，不搜索、不查文档 / 进程 / 体检，不展开；问是否在跑 / 报故障走面板体检；非本人要求的生产改动只记日报 P1，不直接动代码 / 配置 / 重启 / 发布，本人明确要求的照常；独立只读审查（skill / plugin）收口，补载荷硬门生产例外、P1 判据与运行态边界；0.33.0 已发布（npm latest、tag `v0.33.0`、publish run 48237754808 成功、市场索引已指向））；2026-12-08（0077 已归档：`im_watch` 开值班未绑工作区，现按加入默认绑定，已绑定的不覆盖；自动测试 522 绿、quick gate 通过；0.32.1 已发布（npm latest、市场索引已指向，publish run 48036471053））；2026-12-07（0074 / 0075 / 0076 已实现并归档：截断不推进游标、逐会话 `fetchSince` 补拉、水位钉回未读起点；state 写端紧凑 + 默认值省略 + 30 天修剪 + 只给值守会话留指针、飞书链接存 position、基线群存指纹，副本 2.42MB → 0.82MB → 0.39MB；自动测试 520 绿，quick gate 通过；0.32.0 已发布（npm latest、市场索引已指向），真机补拉耗时与面板指标展示未验）
 
 ## 最近批次
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-09 | 对账一轮全覆盖 + 心跳显示（0079，已实现未发版，真机待验）：慢车道核对去掉每轮 30 个固定上限，改 45 秒预算一轮核完、超出顺延并记 `last_result.deferred`；`publicChat()` 加 `last_msg_at` / `streamed`；面板头部「检查于」取快车道、底栏「慢车道对账 核对 n/targets · 顺延 k」、会话卡「最近消息 / 上次读取」；534 测试绿、quick gate 通过、构建产物 201144 bytes | `dsh-plugin/lib/{poller,app}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`dsh-plugin/tests/stream.test.mjs`、`docs/specs/contracts/01-api.md`、`docs/architecture/02-data.md`、`CHANGELOG.md`、`docs/specs/archive/0079-核对全覆盖与心跳.md` |
 | 2026-12-09 | 0.34.0 发布（0078 值守分诊不漏点名进版）：探针改为“最近 10 条上下文 + 从 `duty.sweep_epoch` 起的个人 @ 候选”，飞书按本群 `--is-at-me` 搜、钉钉本地裁、企微 window 显式限制；候选前 40 + 余量，`seen_ids` 120 秒重叠去重；游标只在决策落盘后推进，搜索失败不 ignore；首轮把旧 ignore / failed 游标压回 24 小时前；532 测试绿；Trusted Publishing run [48252092600](https://github.com/buger-gif/cyber-im-avatar/actions/runs/48252092600) 成功（3m1s），npm latest 0.34.0，tag `v0.34.0`，市场索引已指向 | `dsh-plugin/lib/{poller,duty,prompt,turns,state}.js`、`dsh-plugin/tests/{poller,prompt-rules}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`dsh-plugin/market/index.json`、`docs/specs/contracts/02-storage.md`、`docs/architecture/02-data.md`、`CHANGELOG.md`、`docs/specs/archive/0078-值守分诊不漏点名.md` |
 | 2026-12-09 | 运行态固定回复 + 非本人生产改动只记日报（0.33.0 已发布）：本人（或面板里）问运行态直接回「运行在 DSH 插件里」，不搜索 / 查文档 / 进程 / 体检、不展开，问是否在跑 / 报故障走面板体检；值守会话里的对方（非本人）让改代码 / 配置 / 重启 / 重新发布，只做需求分析、答疑与只读核实，记 §值守日报 P1，不直接动、不发布；本人（载荷标「本人（@自己）」）明确要求的照常；独立只读审查（skill / plugin）收口，补载荷硬门生产例外、P1 判据与运行态边界 | `SKILL.md`、`dsh-plugin/lib/prompt.js`、`dsh-plugin/tests/{prompt-rules,turns}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`dsh-plugin/README.md`、`CHANGELOG.md`、`docs/implementation/log/2026-12-09.md`、`dsh-plugin/market/index.json`、[publish run 48237754808](https://github.com/buger-gif/cyber-im-avatar/actions/runs/48237754808) |
 | 2026-12-08 | 0.32.1 发布（0077 工具开值班绑工作区进版）：Trusted Publishing run [48036471053](https://github.com/buger-gif/cyber-im-avatar/actions/runs/48036471053) 成功（4m4s），npm latest 0.32.1，tag `v0.32.1`，市场索引指向 0.32.1 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`docs/specs/archive/0077-工具开值班绑工作区.md` |
@@ -46,13 +47,12 @@
   `sweep_epoch` 只在 `applyDecision()` 落盘后推进，探针 / 清查 / ignore 前不写；搜索失败保
   queued；首轮把 24 小时内 ignore / failed 群的旧游标压回 24 小时前。532 + 217 绿、full gate
   通过；publish run 48252092600（3m1s），npm latest、tag `v0.34.0`、市场索引已指向；真实飞书群 / 企微窗口 / 钉钉真机挂账。
-- **0.33.0 已发布（含 0077 工具开值班绑工作区）**：`im_watch` 开的值守会话改按 `resolveJoinDefault` 绑加入默认工作区；已绑定不覆盖；0.33.0 以 523 测试、全量 gate 通过发布，publish run 48237754808（5m25s），npm latest、tag `v0.33.0`、市场索引已指向；运行态固定回复与生产改动边界随版。
+- **0079 已实现、未发版（真机待验）**：慢车道对账不再每轮只核 30 个，改按 `verified_at` 最久优先、45 秒预算一轮核完（超出顺延记 `last_result.deferred`）；面板头部「检查于」取快车道心跳，底栏单列「慢车道对账 核对 n/targets」，会话卡改「最近消息 / 上次读取」；534 测试绿、quick gate 通过；34 个值守会话下一轮 `verified=34` 要重启宿主后看。
 - **0074 / 0075 / 0076 已归档（已验收）**：截断不推进游标、逐会话 `fetchSince` 补拉、`capEpoch` 钉回未读水位；state 两轮瘦身（省略默认值、非值守不落 `recent` / `seen`、`.bak` 节流、30 天 / 2000 修剪、只给值守会话留指针、飞书链接存 position、基线群存指纹）。520 + 217 绿、quick gate 通过、副本 2.42MB → 0.39MB；真机挂账。
 - **0073 已归档（已验收）**：agent 会话里显式调 `im_watch` 开值班，发送不自动改值守；
   `already` 与 `trigger` 已落；512 绿，quick gate 通过，宿主重启后生效，真机工具注册挂账。
 - **0072 已归档（已验收）**：本人从 IM 下的指令，结论按发送方式回到指令所在的 IM 会话（私聊回私聊、
   群里回群）；载荷删掉「默认只在本地处理」，仍不 @ 本人自己、不为「收到」发言；502 绿，宿主重启后生效，真机挂账。
-- **市场收录与描述**：条目 PR [#11669](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/11669) 已合并；npm 描述、README、自托管索引（`--source npm`）、awesome 条目（描述更新 PR [#18426](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/18426) 等评审）口径一致——默认沉默、承诺边界、值守生命周期、进度卡发信即撤回。
 - **验证环境**：3080 用 `IM_STANDIN_DIR=/tmp/im-standin-accept` 隔离状态；没有向真实客户外发。
 
 ## 挂账（按优先级）
@@ -78,7 +78,7 @@
 10. **0070 真机（中优先）**：经用户批准后，在测试群发一条带 `<at user_id="ou_..."></at>` 的回复，`+messages-mget` 确认 `mentions` 非空、客户端可点击。
 11. **0072 真机（中优先）**：值守私聊与群里各发一条自 @ 指令，确认结论出现在该会话、没有 @ 自己；草稿审批档位下确认结论仍是草稿。
 12. **0073 真机（中优先）**：在 DSH 工具列表确认 `im_watch` 出现，并对一个已同步私聊说「把某人开成值班」，看实测回执；重名时先给候选。工具只开值班，不开场外发。
-13. **0078 真机（中优先）**：找一个人少、可刷屏的测试群：连发 2–3 条个人 @ 再刷 20 条闲聊，确认分诊候选仍含这些 @、不再判 ignore；在值守台决策前再补一条 @，确认下一轮清查能再次起 turn；另用企微群看 window 限制行、钉钉群看 `+at-me` 本地裁。
+13. **0078 真机（中优先）**：找一个人少、可刷屏的测试群：连发 2–3 条个人 @ 再刷 20 条闲聊，确认分诊候选仍含这些 @、不再判 ignore；在值守台决策前再补一条 @，确认下一轮清查能再次起 turn；另用企微群看 window 限制行、钉钉群看 `+at-me` 本地裁。0079：重启宿主后看底栏「核对 34/34」、头部「检查于」与快车道同分钟、安静会话卡两个时间；会话数 60+ 时看单轮耗时与 `deferred`。
 
 ## 下一步
 

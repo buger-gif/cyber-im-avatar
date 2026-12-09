@@ -1184,7 +1184,11 @@ window.__ModuleLoader__.load({
       else {
         sub = st.platforms ? st.platforms.map(function (p) {
           return (PLAT[p.platform] ? PLAT[p.platform].label : p.platform) + (p.logged_in ? "" : "（未登录）");
-        }).join(" · ") + (st.last_cycle_at ? " · 同步于 " + fmtTime(st.last_cycle_at) : "") : "正在连接本地服务…";
+        }).join(" · ") + (function () {
+          // 心跳取快车道（账号流每 60 秒一跳）；快车道关时回落慢车道，别让头部停在上一轮对账。
+          var at = (st.poll || {}).fast_at || st.last_cycle_at;
+          return at ? " · 检查于 " + fmtTime(at) : "";
+        })() : "正在连接本地服务…";
       }
       if (svc.length) {
         sub += " · 处理中：" + svc.map(chatLabel).join("、");
@@ -2251,7 +2255,15 @@ window.__ModuleLoader__.load({
             h("span", { class: "ims-grow" }),
             newSessionBtn({ platform: c.platform, chat_id: c.chat_id }, c)),
           h("div", { class: "ims-kv" },
-            h("span", null, h("b", { text: c.kind === "group" ? "群聊" : "私聊" }), " · " + (c.last_sync ? "上次同步 " + fmtTime(c.last_sync) : "还没同步"))),
+            h("span", null,
+              h("b", { text: c.kind === "group" ? "群聊" : "私聊" }),
+              " · " + (c.last_msg_at ? "最近消息 " + fmtTime(c.last_msg_at) : "还没有消息")),
+            h("span", {
+              title: c.streamed
+                ? "账号流每 " + ((((S.status || {}).poll || {}).fast_sec) || 60) + " 秒检查一次全部值守会话；安静会话没有新消息就不会刷新「上次读取」。"
+                : "这个平台没有账号级消息流，只能按慢车道对账逐个读取；「上次读取」就是最近一次拉取的时间。",
+              text: c.last_sync ? "上次读取 " + fmtTime(c.last_sync) : "还没读取"
+            })),
           running
             ? h("div", { class: "ims-hint", text: "agent 正在这通会话里处理；去会话能看到它拉消息、查工作区的过程。" })
             : (c.last_ok === false
@@ -3514,8 +3526,17 @@ window.__ModuleLoader__.load({
                (((st.poll || {}).last_fast || {}).targets || (((st.poll || {}).last_result || {}).targets || 0)) +
                " 个会话）")
             : "关") +
-            " · 发现 " + ((st.poll || {}).interval_min || 10) + " 分钟 · 已完成 " +
-            (st.cycles || 0) + " 轮慢车道 · 上轮 " + (st.last_cycle_ms || 0) + "ms" })),
+            " · 发现 " + ((st.poll || {}).interval_min || 10) + " 分钟" })),
+        h("div", { class: "ims-kv" }, h("span", { text: "慢车道对账" }),
+          h("span", { text: (function () {
+            var lr = (st.poll || {}).last_result || {};
+            var parts = [];
+            if (st.last_cycle_at) parts.push("上轮 " + fmtTime(st.last_cycle_at));
+            parts.push("核对 " + (lr.verified || 0) + "/" + (lr.targets || 0));
+            if (lr.deferred) parts.push("顺延 " + lr.deferred);
+            parts.push("耗时 " + (st.last_cycle_ms || 0) + "ms · 已完成 " + (st.cycles || 0) + " 轮");
+            return parts.join(" · ");
+          })() })),
         h("div", { class: "ims-kv" }, h("span", { text: "本轮范围" }),
           h("span", { text: "私聊 " + (((st.poll || {}).last_result || {}).targets || 0) +
             " 个候选 · 实拉 " + (((st.poll || {}).last_result || {}).chats || 0) +

@@ -188,6 +188,13 @@ export class App {
     out.timed = !chat.blocked && !!chat.watching &&
       (chat.kind === "group" ? Number(chat.timer) === 1 : Number(chat.timer) !== -1);
     out.poll_at = chat.last_sync || 0;
+    // spec 0079：面板要分清「账号流最近一跳」与「本会话上次读取」。
+    // 账号流一次查询覆盖全部值守会话；安静会话不会刷新 last_sync，所以另给最近消息时间。
+    out.streamed = typeof this.poller.streamable === "function"
+      ? this.poller.streamable(chat) && !!chat.poll_since
+      : false;
+    out.last_msg_at = (chat.recent || []).reduce(
+      (m, r) => Math.max(m, Number(r.ts_epoch) || 0), 0);
     out.duty = chat.duty ? { ...chat.duty } : null;
     out.silent = this.silentOf(chat);
     delete out.recent;
