@@ -5,13 +5,13 @@
 
 ## 更新时间
 
-2026-12-09（运行态回复口径固定：本人（或面板里）问插件 / 分身的运行态、运行时在哪、一般情况，直接回「运行在 DSH 插件里」，不搜索、不查文档 / 进程 / 体检，不展开；问是否在跑 / 报故障走面板体检；非本人要求的生产改动只记日报 P1，不直接动代码 / 配置 / 重启 / 发布，本人明确要求的照常；独立只读审查（skill / plugin）收口，补载荷硬门生产例外、P1 判据与运行态边界；未发版）；2026-12-08（0077 已归档：`im_watch` 开值班未绑工作区，现按加入默认绑定，已绑定的不覆盖；自动测试 522 绿、quick gate 通过；0.32.1 已发布（npm latest、市场索引已指向，publish run 48036471053））；2026-12-07（0074 / 0075 / 0076 已实现并归档：截断不推进游标、逐会话 `fetchSince` 补拉、水位钉回未读起点；state 写端紧凑 + 默认值省略 + 30 天修剪 + 只给值守会话留指针、飞书链接存 position、基线群存指纹，副本 2.42MB → 0.82MB → 0.39MB；自动测试 520 绿，quick gate 通过；0.32.0 已发布（npm latest、市场索引已指向），真机补拉耗时与面板指标展示未验）
+2026-12-09（运行态回复口径固定：本人（或面板里）问插件 / 分身的运行态、运行时在哪、一般情况，直接回「运行在 DSH 插件里」，不搜索、不查文档 / 进程 / 体检，不展开；问是否在跑 / 报故障走面板体检；非本人要求的生产改动只记日报 P1，不直接动代码 / 配置 / 重启 / 发布，本人明确要求的照常；独立只读审查（skill / plugin）收口，补载荷硬门生产例外、P1 判据与运行态边界；0.33.0 已发布（npm latest、tag `v0.33.0`、publish run 48237754808 成功、市场索引已指向））；2026-12-08（0077 已归档：`im_watch` 开值班未绑工作区，现按加入默认绑定，已绑定的不覆盖；自动测试 522 绿、quick gate 通过；0.32.1 已发布（npm latest、市场索引已指向，publish run 48036471053））；2026-12-07（0074 / 0075 / 0076 已实现并归档：截断不推进游标、逐会话 `fetchSince` 补拉、水位钉回未读起点；state 写端紧凑 + 默认值省略 + 30 天修剪 + 只给值守会话留指针、飞书链接存 position、基线群存指纹，副本 2.42MB → 0.82MB → 0.39MB；自动测试 520 绿，quick gate 通过；0.32.0 已发布（npm latest、市场索引已指向），真机补拉耗时与面板指标展示未验）
 
 ## 最近批次
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
-| 2026-12-09 | 运行态固定回复 + 非本人生产改动只记日报（未发版）：本人（或面板里）问运行态直接回「运行在 DSH 插件里」，不搜索 / 查文档 / 进程 / 体检、不展开，问是否在跑 / 报故障走面板体检；值守会话里的对方（非本人）让改代码 / 配置 / 重启 / 重新发布，只做需求分析、答疑与只读核实，记 §值守日报 P1，不直接动、不发布；本人（载荷标「本人（@自己）」）明确要求的照常；独立只读审查（skill / plugin）收口，补载荷硬门生产例外、P1 判据与运行态边界 | `SKILL.md`、`dsh-plugin/lib/prompt.js`、`dsh-plugin/tests/{prompt-rules,turns}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`dsh-plugin/README.md`、`CHANGELOG.md`、`docs/implementation/log/2026-12-09.md` |
+| 2026-12-09 | 运行态固定回复 + 非本人生产改动只记日报（0.33.0 已发布）：本人（或面板里）问运行态直接回「运行在 DSH 插件里」，不搜索 / 查文档 / 进程 / 体检、不展开，问是否在跑 / 报故障走面板体检；值守会话里的对方（非本人）让改代码 / 配置 / 重启 / 重新发布，只做需求分析、答疑与只读核实，记 §值守日报 P1，不直接动、不发布；本人（载荷标「本人（@自己）」）明确要求的照常；独立只读审查（skill / plugin）收口，补载荷硬门生产例外、P1 判据与运行态边界 | `SKILL.md`、`dsh-plugin/lib/prompt.js`、`dsh-plugin/tests/{prompt-rules,turns}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`dsh-plugin/README.md`、`CHANGELOG.md`、`docs/implementation/log/2026-12-09.md`、`dsh-plugin/market/index.json`、[publish run 48237754808](https://github.com/buger-gif/cyber-im-avatar/actions/runs/48237754808) |
 | 2026-12-08 | 0.32.1 发布（0077 工具开值班绑工作区进版）：Trusted Publishing run [48036471053](https://github.com/buger-gif/cyber-im-avatar/actions/runs/48036471053) 成功（4m4s），npm latest 0.32.1，tag `v0.32.1`，市场索引指向 0.32.1 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`docs/specs/archive/0077-工具开值班绑工作区.md` |
 | 2026-12-08 | 工具开值班绑加入工作区（0077，已归档）：`im_watch` 开的首个值守会话改按 `resolveJoinDefault` 绑加入默认工作区（与面板「加入值守」/ IM「启动」/ 自动分诊同序）；已绑定的不覆盖、空串不写绑定 | `dsh-plugin/lib/watch-tool.js`、`dsh-plugin/tests/watch-tool.test.mjs`、`docs/specs/archive/0077-工具开值班绑加入工作区.md`、`CHANGELOG.md` |
 | 2026-12-07 | 拉取抖动 + 状态两轮瘦身（0074 / 0075 / 0076，已归档）：流截断时平台游标钉在窗口起点、按会话 `fetchSince` 补拉、`capEpoch` 把会话水位钉回未读起点；state 紧凑 + 省略默认值 + 非值守会话不落 `recent` / `seen` + `.bak` 节流 + 30 天 / 2000 修剪；再只给值守会话留指针、飞书链接存 `position`、基线群存 `group_hash_blob`；副本 2,474,785 B → 392,880 B（chats 470 → 295），往返一致 | `dsh-plugin/lib/{poller,state,im}.js`、`dsh-plugin/tests/{stream,state,poller,im,migrate}.test.mjs`、`docs/specs/contracts/02-storage.md`、`docs/specs/archive/{0074-拉取抖动兜底,0075-状态文件瘦身,0076-值守状态再瘦身}.md`、`CHANGELOG.md` |
@@ -40,7 +40,7 @@
 
 ## 当前断点
 
-- **0077 已归档（已验收，0.32.1 已发布）**：`im_watch` 开的值守会话改按 `resolveJoinDefault` 绑加入默认工作区（与面板 / IM「启动」/ 自动分诊同序）；已绑定的不覆盖、空串不写绑定；522 绿、quick gate 通过。
+- **0.33.0 已发布（含 0077 工具开值班绑工作区）**：`im_watch` 开的值守会话改按 `resolveJoinDefault` 绑加入默认工作区；已绑定不覆盖；0.33.0 以 523 测试、全量 gate 通过发布，publish run 48237754808（5m25s），npm latest、tag `v0.33.0`、市场索引已指向；运行态固定回复与生产改动边界随版。
 - **0074 / 0075 / 0076 已归档（已验收）**：截断不推进游标、逐会话 `fetchSince` 补拉、`capEpoch` 钉回未读水位；state 两轮瘦身（省略默认值、非值守不落 `recent` / `seen`、`.bak` 节流、30 天 / 2000 修剪、只给值守会话留指针、飞书链接存 position、基线群存指纹）。520 + 217 绿、quick gate 通过、副本 2.42MB → 0.39MB；真机挂账。
 - **0073 已归档（已验收）**：agent 会话里显式调 `im_watch` 开值班，发送不自动改值守；
   `already` 与 `trigger` 已落；512 绿，quick gate 通过，宿主重启后生效，真机工具注册挂账。
@@ -78,7 +78,7 @@
 1. 等 awesome-dsh-plugin 描述更新 PR #18426 合并；评审要求改就推同一分支，不重开 PR。
 2. 等真实客户消息 / 媒体命中；只观察，不主动给真实客户或会话外的人发消息。
 3. 用户确认后清理历史待回；钉钉补真人闭环；补 0.5.0 屏蔽 UI 端到端截图。
-4. 0072 / 0073 / 0074 / 0075 真机等用户重启宿主后验；下次发版前按 runbook 把 `prompt-stats` 读数抄进当日 log。
+4. 0072 / 0073 / 0074 / 0075 真机等用户重启宿主后验；0.33.0 已按 runbook 发版并把 `prompt-stats` 读数抄进当日 log；S3 机制（本地 skill 源优先 bundled、doctor 不校验 hash）待小提交，旧 `dist/` 打包前重建。
 
 ## 规则性提醒
 
