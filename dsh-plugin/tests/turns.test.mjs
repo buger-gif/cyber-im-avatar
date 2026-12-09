@@ -175,7 +175,9 @@ test("later wakes only append the new messages when the session already knows th
     firstTurn: false, interrupted: true,
   });
   assert.match(fallback, /^发送方式：草稿审批/m);
-  assert.match(fallback.split("\n").at(-1), /^硬门：/);
+  const fallbackLines = fallback.split("\n");
+  assert.match(fallbackLines.at(-2), /^硬门：/);
+  assert.match(fallbackLines.at(-1), /^非本人要求的生产应用改动/);
 });
 
 test("wake and open prompts declare the send mode on first turn and after a switch", () => {
@@ -232,8 +234,9 @@ test("send mode notes carry the human commitment hard stop", () => {
     assert.match(wake, /拍板/, mode);
     assert.match(wake, /P1/, mode);
     assert.match(wake, /具体安排我确认后答复/, mode);
-    // 分身自己能做完的活不能进硬停清单；修漏洞 / 查状态 / 写文档照做。
-    assert.match(wake, /能查、能核、能测、能修、能写/, mode);
+    // 分身自己能做完的活不能进硬停清单；非生产修漏洞 / 查状态 / 写文档照做。
+    assert.match(wake, /能查、能核、能测、能修（非生产问题）、能写/, mode);
+    assert.match(wake, /非本人要求的生产应用改动只分析、记 P1，不动手/, mode);
     assert.match(wake, /直接做掉/, mode);
     assert.doesNotMatch(wake, /准备材料|审文档|修问题|安排别人|代问/, mode);
     const open = buildOpenPrompt("feishu", "示例群", "oc_grp", [], {
@@ -287,7 +290,8 @@ test("same display name with different ids tags message lines with the id tail",
   const one = buildWakePrompt("feishu", "示例群", "oc_grp", [rows[0]], { firstTurn: false, announced });
   const oneLines = one.split("\n");
   assert.equal(oneLines[0], "- [t1] 张三: A 说的");
-  assert.match(oneLines.at(-1), /^硬门：/, "硬门永远是最末一行");
+  assert.match(oneLines.at(-2), /^硬门：/);
+  assert.match(oneLines.at(-1), /^非本人要求的生产应用改动/, "硬门块永远在最末");
 });
 
 test("later wakes with stickers send only the message line, no media boilerplate", () => {
@@ -701,6 +705,7 @@ test("a compacted session re-declares the policy once on the next wake", async (
   assert.match(third, /发送方式：草稿审批/, "压缩后补声明一次");
   assert.match(third, /关注程度：只认 @/, "关注程度也一起补");
   assert.match(third, /^硬门：/m, "硬门也一起补");
+  assert.match(third, /非本人要求的生产应用改动只分析/, "硬门里的生产应用例外也要补");
   assert.match(third, /^运行形态：DSH 插件壳/m, "压缩后补运行形态");
   assert.match(third, /^人物档案：/m, "压缩后补记忆路径");
 
@@ -1061,8 +1066,9 @@ test("after a restart the next wake re-declares the policy once, then stops", as
   assert.equal(lines[2], "- [t9] 客户: 重启后的新消息");
   assert.match(lines[3], /^关注程度：/, "内存口径重启后为空，补声明一次");
   assert.match(second, /发送方式：草稿审批/, "发送方式也补");
-  assert.match(lines.at(-1), /^硬门：/);
-  assert.equal(lines.length, 7, "运行形态 + 记忆 + 消息 + 关注程度 + 发送方式两行 + 硬门");
+  assert.match(lines.at(-2), /^硬门：/);
+  assert.match(lines.at(-1), /^非本人要求的生产应用改动/);
+  assert.equal(lines.length, 8, "运行形态 + 记忆 + 消息 + 关注程度 + 发送方式两行 + 硬门两行");
   assert.doesNotMatch(second,
     /\/cyber-im-avatar|值守命中|基础消息|当前画像|最近 10 条|im-profile-update/);
 

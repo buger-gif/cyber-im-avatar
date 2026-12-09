@@ -32,12 +32,12 @@ const hasPath = (line) => /(^|[\s（])\/[^\s）]+/.test(line) || line.includes("
 
 /** 预算按当前实测取整并留约 10% 余量；涨预算要改这里，评审看得见。 */
 const BUDGET = {
-  "open-command": { lines: 18, chars: 820 },
-  "open-manual": { lines: 18, chars: 780 },
-  "open-probe-failed": { lines: 17, chars: 760 },
-  "wake-first": { lines: 16, chars: 680 },
+  "open-command": { lines: 19, chars: 850 },
+  "open-manual": { lines: 19, chars: 780 },
+  "open-probe-failed": { lines: 18, chars: 760 },
+  "wake-first": { lines: 17, chars: 710 },
   "wake-steady": { lines: 2, chars: 200 },
-  "wake-gap": { lines: 15, chars: 600 },
+  "wake-gap": { lines: 16, chars: 600 },
   warm: { lines: 15, chars: 820 },
   desk: { lines: 27, chars: 1300 },
 };
@@ -225,14 +225,15 @@ test("硬门：首轮一次、未变不复读、压缩后补一次", () => {
   assert.match(afterCompact, /^硬门：/m);
 });
 
-test("硬门自包含：压缩后仅剩这一行也能覆盖 §承诺边界 的关键类别", () => {
+test("硬门自包含：压缩后仅剩硬门块也能覆盖 §承诺边界 的关键类别", () => {
   const p = buildWakePrompt("feishu", "示例群", "oc_g", groupRows(), {
     ...base, announced: announcedWith({ hard: false }),
   });
   assert.match(p, /接受风险\/批准例外/);
   assert.match(p, /约见\/电话/);
   assert.match(p, /不答应、不定时间/);
-  assert.match(p, /能查、能核、能测、能修、能写/);
+  assert.match(p, /能查、能核、能测、能修（非生产问题）、能写/);
+  assert.match(p, /非本人要求的生产应用改动只分析、记 P1，不动手/);
   assert.match(p, /具体安排我确认后答复/);
   // 只对当前会话发消息：压缩后 skill 正文可能不在上下文里，这一行必须自己兜住。
   assert.match(p, /只回本会话/);
@@ -248,6 +249,21 @@ test("skill 固化「只对值守会话发消息」：第三方外发默认禁�
   assert.match(skill, /只有本人在会话里说清「发给谁、发什么」（或「拉谁进哪个群」）才放行那一条/);
   // 旧的第三方外发许可必须消失，否则与铁律打架。
   assert.doesNotMatch(skill, /可以同步、催办、要材料/);
+});
+
+test("生产边界：非本人要求的应用改动只记 P1，运行态固定回复不越界", () => {
+  const skill = fs.readFileSync(SKILL_MD, "utf8");
+  assert.match(skill, /生产应用不动手/);
+  assert.match(skill, /只做需求分析、答疑与只读核实/);
+  assert.match(skill, /本条优先于上面「能做完」和载荷硬门/);
+  assert.match(skill, /本人（载荷标「本人（@自己）」）/);
+  assert.match(skill, /记 §值守日报 P1/);
+  assert.match(skill, /非本人要求的生产改动/);
+  assert.match(skill, /已发布、对外服务或有真实用户/);
+  assert.match(skill, /运行在 DSH 插件里/);
+  assert.match(skill, /报故障/);
+  // 旧口径必须消失：泛称「用户」、把生产应用说成「某应用」都会重新引入歧义。
+  assert.doesNotMatch(skill, /用户（非本人）说某应用有问题/);
 });
 
 test("形态判据覆盖全部载荷家族：skill 里点名了心跳 / 值守台 / 命中", () => {

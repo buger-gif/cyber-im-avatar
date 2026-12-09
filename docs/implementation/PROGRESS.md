@@ -5,12 +5,13 @@
 
 ## 更新时间
 
-2026-12-08（0077 已归档：`im_watch` 开值班未绑工作区，现按加入默认绑定，已绑定的不覆盖；自动测试 522 绿、quick gate 通过；0.32.1 已发布（npm latest、市场索引已指向，publish run 48036471053））；2026-12-07（0074 / 0075 / 0076 已实现并归档：截断不推进游标、逐会话 `fetchSince` 补拉、水位钉回未读起点；state 写端紧凑 + 默认值省略 + 30 天修剪 + 只给值守会话留指针、飞书链接存 position、基线群存指纹，副本 2.42MB → 0.82MB → 0.39MB；自动测试 520 绿，quick gate 通过；0.32.0 已发布（npm latest、市场索引已指向），真机补拉耗时与面板指标展示未验）
+2026-12-09（运行态回复口径固定：本人（或面板里）问插件 / 分身的运行态、运行时在哪、一般情况，直接回「运行在 DSH 插件里」，不搜索、不查文档 / 进程 / 体检，不展开；问是否在跑 / 报故障走面板体检；非本人要求的生产改动只记日报 P1，不直接动代码 / 配置 / 重启 / 发布，本人明确要求的照常；独立只读审查（skill / plugin）收口，补载荷硬门生产例外、P1 判据与运行态边界；未发版）；2026-12-08（0077 已归档：`im_watch` 开值班未绑工作区，现按加入默认绑定，已绑定的不覆盖；自动测试 522 绿、quick gate 通过；0.32.1 已发布（npm latest、市场索引已指向，publish run 48036471053））；2026-12-07（0074 / 0075 / 0076 已实现并归档：截断不推进游标、逐会话 `fetchSince` 补拉、水位钉回未读起点；state 写端紧凑 + 默认值省略 + 30 天修剪 + 只给值守会话留指针、飞书链接存 position、基线群存指纹，副本 2.42MB → 0.82MB → 0.39MB；自动测试 520 绿，quick gate 通过；0.32.0 已发布（npm latest、市场索引已指向），真机补拉耗时与面板指标展示未验）
 
 ## 最近批次
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-09 | 运行态固定回复 + 非本人生产改动只记日报（未发版）：本人（或面板里）问运行态直接回「运行在 DSH 插件里」，不搜索 / 查文档 / 进程 / 体检、不展开，问是否在跑 / 报故障走面板体检；值守会话里的对方（非本人）让改代码 / 配置 / 重启 / 重新发布，只做需求分析、答疑与只读核实，记 §值守日报 P1，不直接动、不发布；本人（载荷标「本人（@自己）」）明确要求的照常；独立只读审查（skill / plugin）收口，补载荷硬门生产例外、P1 判据与运行态边界 | `SKILL.md`、`dsh-plugin/lib/prompt.js`、`dsh-plugin/tests/{prompt-rules,turns}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`dsh-plugin/README.md`、`CHANGELOG.md`、`docs/implementation/log/2026-12-09.md` |
 | 2026-12-08 | 0.32.1 发布（0077 工具开值班绑工作区进版）：Trusted Publishing run [48036471053](https://github.com/buger-gif/cyber-im-avatar/actions/runs/48036471053) 成功（4m4s），npm latest 0.32.1，tag `v0.32.1`，市场索引指向 0.32.1 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`docs/specs/archive/0077-工具开值班绑工作区.md` |
 | 2026-12-08 | 工具开值班绑加入工作区（0077，已归档）：`im_watch` 开的首个值守会话改按 `resolveJoinDefault` 绑加入默认工作区（与面板「加入值守」/ IM「启动」/ 自动分诊同序）；已绑定的不覆盖、空串不写绑定 | `dsh-plugin/lib/watch-tool.js`、`dsh-plugin/tests/watch-tool.test.mjs`、`docs/specs/archive/0077-工具开值班绑加入工作区.md`、`CHANGELOG.md` |
 | 2026-12-07 | 拉取抖动 + 状态两轮瘦身（0074 / 0075 / 0076，已归档）：流截断时平台游标钉在窗口起点、按会话 `fetchSince` 补拉、`capEpoch` 把会话水位钉回未读起点；state 紧凑 + 省略默认值 + 非值守会话不落 `recent` / `seen` + `.bak` 节流 + 30 天 / 2000 修剪；再只给值守会话留指针、飞书链接存 `position`、基线群存 `group_hash_blob`；副本 2,474,785 B → 392,880 B（chats 470 → 295），往返一致 | `dsh-plugin/lib/{poller,state,im}.js`、`dsh-plugin/tests/{stream,state,poller,im,migrate}.test.mjs`、`docs/specs/contracts/02-storage.md`、`docs/specs/archive/{0074-拉取抖动兜底,0075-状态文件瘦身,0076-值守状态再瘦身}.md`、`CHANGELOG.md` |
@@ -34,7 +35,6 @@
 | 2026-11-24 | 进度卡等待期与群聊（0061，已归档，真机已验）：卡片按等待期而非 turn，发信即撤回、面板记 `replied`；连续指令 handoff 同一张卡；开场不建卡；飞书群聊新增默认关闭的独立开关与单群三态 | `dsh-plugin/lib/{progress,turns,im,state,app}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、契约 01/02/03、`docs/specs/archive/0061-进度卡等待期与群聊.md`、ADR 0020 |
 | 2026-11-24 | 发言权默认沉默（0060，已归档，真机已验）：默认动作改为沉默；发言要有增量或真人明确在问；机器告警 / 催办卡的角色 @ 不算叫我干活，机器人发过 / 卡片写着 / 自己说过的不重复；日报加 `[未回]` | `dsh-plugin/lib/{profiles,turns,duty}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`SKILL.md`、`docs/decisions/implemented/0019-发言权默认沉默.md` |
 | 2026-11-24 | 任务完成收尾（0059，已归档，真机已验）：保活轮写 `[值守收尾]` 标记，插件记 `closing` + 2 天观察；新命中 / 待回 / 在飞取消，到期无新活才退役；7 天静默退役跳过 closing | `dsh-plugin/lib/{duty,state,poller,turns}.js`、`dsh-plugin/web/panel.js`、契约 01/02/03、`docs/specs/archive/0059-任务完成收尾.md` |
-| 2026-11-24 | 分身值守筛选（0058，已归档，真机已验）：「值守中」列表加名称搜索 + 状态 chips（处理中 / 上轮失败 / 待回）+ 平台下拉 + facet 计数与「命中 N / 总 M」+ 空态复位；沿 0054 的 `filterBar`，卡片建一次只按条件挂载；纯前端、不改接口 | `dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`docs/specs/archive/0058-分身值守筛选.md` |
 | 2026-11-24 | 值守自动退役（0057，已归档，真机已验）：连续 7 天无命中自动 `retired`；`duty.last_hit_at` + `duty.retire_after_days`；待回 / 在飞 / trial 不动；群新 @ 重新分诊 | `dsh-plugin/lib/{state,duty,poller}.js`、`dsh-plugin/web/panel.js`、契约 01/02/03、`docs/specs/archive/0057-值守自动退役.md` |
 | 2026-11-30 | 企微 / 钉钉适配补齐（0067，已归档）：钉钉双 ID + 三种目标路由；`+chat-list` / `+at-me` / `+chat-members-list` / `+search-msg` / mget 媒体 / reaction / 引用；企微 cursor 读、`message files get`、群全部消息、`chat groups list`；`desk.baselines.<platform>` 与 `runtime.streams.<platform>`；版本门槛进 whoami / doctor | `dsh-plugin/lib/{im,poller,app,command,turns,state}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`references/wecom.md`、`references/dingtalk.md`、契约 01/02/03、`docs/specs/archive/0067-企微与钉钉适配补齐.md` |
 
