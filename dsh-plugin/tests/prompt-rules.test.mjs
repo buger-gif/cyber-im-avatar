@@ -39,7 +39,7 @@ const BUDGET = {
   "wake-steady": { lines: 2, chars: 200 },
   "wake-gap": { lines: 16, chars: 600 },
   warm: { lines: 15, chars: 820 },
-  desk: { lines: 27, chars: 1300 },
+  desk: { lines: 34, chars: 1800 },
 };
 
 /** 单行上限：open / wake 是口径行，一句半；warm / desk 是流程说明，放宽到 220。 */
@@ -64,6 +64,31 @@ for (const [name, c] of Object.entries(CASES)) {
     }
   });
 }
+
+test("desk prompt separates candidates from context and spells out backlog (0078)", () => {
+  const chat = { platform: "feishu", name: "示例群", chat_id: "oc_demo", kind: "group" };
+  const base = {
+    sender_id: "ou_other", sender_name: "同事", content: "看下这个", ts: "t",
+    ts_epoch: 1000, kind: "mention", state: "new", mentions: [{ id: "ou_me" }],
+  };
+  const candidates = Array.from({ length: 40 }, (_, i) => ({
+    ...base, msg_id: `m${i}`, ts_epoch: 1000 + i,
+  }));
+  const text = buildDeskPrompt(chat, {
+    candidates, backlog: 5, mode: "at_me",
+    messages: [{ ...base, msg_id: "ctx", kind: "fyi", mentions: [] }],
+  });
+  assert.match(text, /探针：游标后点你名 45 条（全部列出 40 条；余量 5）/);
+  assert.match(text, /\[候选 @ · 40 条\]/);
+  assert.match(text, /\[上下文 · 最近 1 条（采样）\]/);
+  assert.match(text, /余量：还有 5 条候选未展示/);
+  assert.match(text, /有『余量』时不能 watch\/trial/);
+
+  const window = buildDeskPrompt(chat, {
+    candidates: [{ ...base, msg_id: "w1" }], backlog: 0, mode: "window", messages: [],
+  });
+  assert.match(window, /平台不支持 @ 回溯，只覆盖这个窗口/);
+});
 
 test("口径注册表：每个开关都有默认、生效值、入口与 skill 归属", () => {
   const keys = Object.keys(DELTAS);

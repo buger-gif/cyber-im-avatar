@@ -92,7 +92,8 @@
 | review_at | number | trial 到期复核时刻；0=非试用 |
 | attempts | number | 自动启动次数；≥2 记 failed |
 | error | string | 最近失败原因（`no_decision` / `invalid` / `group_too_large` / `member_unknown` …） |
-| sweep_epoch | number | @ 清查水位；清理记录时保留 |
+| sweep_epoch | number | 已判断游标：最后一条进入值守台判断、并已被决策消费的候选 @ 时间（epoch 秒）；0=还没消费过。只由 `duty.applyDecision()` 在决策落盘后推进，探针 / 清查 / ignore 前的路径不得写；清理记录时保留 |
+| seen_ids | array | 最近 100 个已进入判断的候选 `msg_id`；用于游标前 120 秒重叠窗去重（spec 0078）。默认 `[]`，清理记录时保留 |
 | member_count | number | 群成员数（只数人）；0=未知；清理记录时保留 |
 | last_hit_at | number | 最近一次「命中」的消息时间（epoch 秒）：私聊来信、个人 @、或全量模式的群消息；本人消息 / 群里的非 @ 闲聊不算。0=还没有命中。自动退役用它起算，老 state 缺省 0 |
 | close_at | number | 任务完成收尾的观察截止时刻（epoch 秒）；只有 `state=closing` 有意义，0=没有收尾 |
@@ -121,6 +122,7 @@
 | baseline_group_ids | array | 飞书完整基线里的群 ID 集合（最多 10000）；日常刷新命中这些 ID 的旧群不再建行/排队。写端已不再落盘（与 `baselines.feishu.group_ids` 重复，spec 0075），读端仍兼容旧文件 |
 | baselines | object | 分平台完整基线：`<platform>` → `{at, full_at, group_ids}`；飞书首次加载从旧 `baseline_at/full_baseline_at/baseline_group_ids` 迁移，钉钉 / 企微各跑各的，不能互相冒充。写端（spec 0076）把 `group_ids` 折成 `group_hash_blob`（每群 `sha256` 前 8 字节拼接后的 base64）与 `group_count`；读端两种形态都认，成员判定看指纹 |
 | last_sweep_at | number | 上一次 @ 清查时刻 |
+| cursor_v2_at | number | 0078 一次性游标修复标记；0=未修复，首轮清查把旧 ignore/failed 群的 `sweep_epoch` 压回 24h floor 后置为当前时刻 |
 
 ## recent 里的一条消息
 

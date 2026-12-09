@@ -100,7 +100,11 @@ export function normalizeDuty(chat, out) {
     review_at: Number(d.review_at) || 0,
     attempts: Math.max(0, Number(d.attempts) || 0),
     error: String(d.error || "").slice(0, 160),
+    // 已判断游标（spec 0078）：最后一条被决策消费的候选消息时间；0 = 还没消费过。
     sweep_epoch: Number(d.sweep_epoch) || 0,
+    // 最近 100 个已进入判断的候选 ID；重叠窗里用来避免同一条 @ 重复计数。
+    seen_ids: Array.isArray(d.seen_ids)
+      ? [...new Set(d.seen_ids.map(String).filter(Boolean))].slice(-100) : [],
     member_count: Math.max(0, Number(d.member_count) || 0),
     last_hit_at: Number(d.last_hit_at) || 0,
     close_at: Number(d.close_at) || 0,
@@ -125,6 +129,7 @@ export function newEvent(chat, trigger, { id = "", at = 0 } = {}) {
     attempts: 0,
     error: "",
     sweep_epoch: prev.sweep_epoch || 0,
+    seen_ids: Array.isArray(prev.seen_ids) ? [...prev.seen_ids] : [],
     member_count: prev.member_count || 0,
     last_hit_at: prev.last_hit_at || 0,
     close_at: 0,
@@ -312,11 +317,18 @@ function clearPending(chat) {
   }
 }
 
+/** 把本轮进入判断的候选 ID 记进已见环；只保留最近 100 个（spec 0078）。 */
+function mergeSeenIds(d, ids = []) {
+  const list = (Array.isArray(ids) ? ids : []).map(String).filter(Boolean);
+  if (!list.length) return;
+  d.seen_ids = [...new Set([...(Array.isArray(d.seen_ids) ? d.seen_ids : []), ...list])].slice(-100);
+}
+
 /**
  * 应用 agent 决策。只处理 agent 路径；用户手动入口不经过这里。
  * 返回 {ok, action, error}，不抛异常；状态已写回 chat / state。
  */
-export async function applyDecision({ state, chat, decision, turns = null, profiles = null, cfg = null, im = null, contextMessages = [] }) {
+export async function applyDecision({ state, chat, decision, turns = null, profiles = null, cfg = null, im = null, contextMessages = [], judged = null }) {
   const c = cfg || state.data.config?.duty || {};
   const d = chat?.duty;
   if (!chat || !d) return { ok: false, error: "missing_chat" };
@@ -328,6 +340,12 @@ export async function applyDecision({ state, chat, decision, turns = null, profi
     return { ok: false, error: "trial_disabled" };
   }
   const firstOpen = !chat.watching;
+  // 有积压时没有看到全部候选，不能拿「没看到的 @」去换 watch/trial。
+  if (action !== "ignore" && judged && Number(judged.backlog) > 0) {
+    // 决策没被接受，残留文件要删掉，否则下一轮监听到旧文件会重复告警。
+    try { fs.unlinkSync(decisionPath(state, d.event_id)); } catch { /* best effort */ }
+    return { ok: false, error: "backlog_unseen", backlog: Number(judged.backlog) };
+  }
   if (action !== "ignore" && firstOpen) {
     if (im?.adapter && !im.adapter(chat.platform).canMention) {
       d.state = "failed"; d.error = "mention_unavailable"; d.by = "agent"; d.decided_at = nowSec();
@@ -367,7 +385,9 @@ export async function applyDecision({ state, chat, decision, turns = null, profi
     d.error = "";
     d.attempts = 0;
     d.close_at = 0;
-    d.sweep_epoch = Math.max(Number(d.sweep_epoch) || 0, Number(chat.last_epoch) || 0);
+    // 游标只随本次判断推进；不再用 chat.last_epoch（闲聊也会推进它，spec 0078）。
+    d.sweep_epoch = Math.max(Number(d.sweep_epoch) || 0, Number(judged?.upto) || 0);
+    mergeSeenIds(d, judged?.ids);
     clearPending(chat);
     if (turns?.cancel) turns.cancel(chat.platform, chat.chat_id, "duty_ignore");
     state.save();
@@ -391,11 +411,14 @@ export async function applyDecision({ state, chat, decision, turns = null, profi
   d.error = "";
   d.attempts = 0;
   d.close_at = 0;
+  // 开场轮用分诊快照里的消息（候选 + 上下文）；旧调用才退回 contextMessages。
+  const openingMessages = Array.isArray(judged?.messages) && judged.messages.length
+    ? judged.messages : contextMessages;
   // 首次开监听时，探针已经把这批消息交给接手轮；把正常水位推到探针最新，
   // 避免下一轮快车道把同一批 @ 再唤醒一次。sweep 探针本身仍是只读的。
-  if (firstOpen && Array.isArray(contextMessages) && contextMessages.length) {
+  if (firstOpen && Array.isArray(openingMessages) && openingMessages.length) {
     let newest = null;
-    for (const m of contextMessages) {
+    for (const m of openingMessages) {
       const e = Number(m.ts_epoch) || 0;
       if (!newest || e > newest.epoch) newest = { epoch: e, ts: String(m.ts || ""), id: String(m.msg_id || "") };
     }
@@ -405,7 +428,9 @@ export async function applyDecision({ state, chat, decision, turns = null, profi
       chat.last_msg_id = newest.id;
     }
   }
-  d.sweep_epoch = Math.max(Number(d.sweep_epoch) || 0, Number(chat.last_epoch) || 0);
+  // 已判断游标只到本轮看到的候选上限；积压留给下一轮（spec 0078）。
+  d.sweep_epoch = Math.max(Number(d.sweep_epoch) || 0, Number(judged?.upto) || 0);
+  mergeSeenIds(d, judged?.ids);
   // 自动分诊创建的值班跟随「加入值守时绑定工作区」的配置：
   // 显式配置 → 最近在用 → 空（跟随 DSH 默认）。已有显式绑定的群不覆盖。
   if (firstOpen && !String(chat.workspace || "").trim()) {
@@ -420,7 +445,7 @@ export async function applyDecision({ state, chat, decision, turns = null, profi
   if (firstOpen && turns?.open) {
     try {
       await turns.open(chat, { reason: "duty", dutyContext: {
-        action, reason: d.reason, messages: contextMessages || [],
+        action, reason: d.reason, messages: openingMessages || [],
       } });
     } catch { /* opening failure does not roll back watching */ }
   }
@@ -428,7 +453,7 @@ export async function applyDecision({ state, chat, decision, turns = null, profi
 }
 
 /** 启动前先看文件：有合法决策就直接应用，不重复起 turn。 */
-export async function consumeDecision({ state, chat, turns = null, profiles = null, im = null, contextMessages = [] }) {
+export async function consumeDecision({ state, chat, turns = null, profiles = null, im = null, contextMessages = [], judged = null }) {
   const d = chat?.duty;
   if (!d?.event_id) return { ok: false, error: "no_event" };
   const file = decisionPath(state, d.event_id);
@@ -448,7 +473,7 @@ export async function consumeDecision({ state, chat, turns = null, profiles = nu
     state.save();
     return { ok: false, error: r.error };
   }
-  const applied = await applyDecision({ state, chat, decision: r.decision, turns, profiles, im, contextMessages });
+  const applied = await applyDecision({ state, chat, decision: r.decision, turns, profiles, im, contextMessages, judged });
   return applied;
 }
 
@@ -493,7 +518,7 @@ export function cleanupRecords(state, cfg = null) {
     d.review_at = 0;
     d.attempts = 0;
     d.error = "";
-    // sweep_epoch / member_count 保留：它们是会话属性，不是一次判断。
+    // sweep_epoch / seen_ids / member_count 保留：它们是会话属性，不是一次判断。
     n += 1;
   }
   if (n) state.save();

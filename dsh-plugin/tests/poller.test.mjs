@@ -1594,12 +1594,178 @@ test("probe stores member count and the desk facts include it", async () => {
   const msgs = [msg("m1", 1010, { mentions: [{ id: "ou_me" }] })];
   adapter.messages = msgs;
   const out = await poller.probeForDuty(chat);
-  assert.equal(out.length, 1);
+  assert.equal(out.candidates.length, 1);
+  assert.equal(out.context.length, 0);
   assert.equal(chat.duty.member_count, 11);
   const facts = poller.dutyFacts(chat);
   assert.equal(facts.member_count, 11);
   assert.equal(facts.member_limit, 10);
-  assert.equal(out[0].kind, "mention");
+  assert.equal(out.candidates[0].kind, "mention");
+});
+
+
+test("probe keeps @s that fell out of the 10-message context (0078)", async () => {
+  const { state, poller, adapter } = setup();
+  const chat = state.ensureChat("feishu", "oc_flood", { name: "刷屏群", kind: "group" });
+  const at = (id, epoch) => msg(id, epoch, {
+    chat_id: chat.chat_id, mentions: [{ id: "ou_me" }],
+  });
+  adapter.messages = Array.from({ length: 10 }, (_, i) =>
+    msg(`chat-${i}`, 1013 + i, { chat_id: chat.chat_id }));
+  adapter.atMe = [at("at-1", 1000), at("at-2", 1001), at("at-3", 1002)];
+  chat.duty.sweep_epoch = 0;
+  const out = await poller.probeForDuty(chat);
+  assert.equal(out.candidates.length, 3, "候选不采样");
+  assert.equal(out.context.length, 10);
+  assert.deepEqual(out.candidates.map((m) => m.msg_id), ["at-1", "at-2", "at-3"]);
+  assert.equal(chat.duty.sweep_epoch, 0, "只看探针不消费游标");
+});
+
+test("probe shows 40 candidates and carries the backlog explicitly (0078)", async () => {
+  const { state, poller, adapter } = setup();
+  const chat = state.ensureChat("feishu", "oc_45", { name: "积压群", kind: "group" });
+  adapter.messages = [];
+  adapter.atMe = Array.from({ length: 45 }, (_, i) => msg(`at-${i}`, 1000 + i, {
+    chat_id: chat.chat_id, mentions: [{ id: "ou_me" }],
+  }));
+  chat.duty.sweep_epoch = 0;
+  const out = await poller.probeForDuty(chat);
+  assert.equal(out.shown.length, 40);
+  assert.equal(out.backlog, 5);
+  assert.equal(chat.duty.sweep_epoch, 0);
+  const ids = out.shown.map((m) => String(m.msg_id));
+  const judged = {
+    upto: Number(out.shown[out.shown.length - 1].ts_epoch), ids, backlog: 5,
+    mode: "at_me", messages: out.shown,
+  };
+  const watch = await duty.applyDecision({
+    state, chat, im: { adapter: () => adapter }, judged,
+    decision: { action: "watch", reason: "想在群里干活", confidence: 0.8 },
+  });
+  assert.equal(watch.error, "backlog_unseen");
+  assert.equal(chat.watching, false);
+  const ignore = await duty.applyDecision({
+    state, chat, im: { adapter: () => adapter }, judged,
+    decision: { action: "ignore", reason: "这批先忽略", confidence: 0.8 },
+  });
+  assert.equal(ignore.ok, true);
+  assert.equal(chat.duty.sweep_epoch, judged.upto, "只推到第 40 条");
+  assert.deepEqual(chat.duty.seen_ids, ids);
+});
+
+test("probe overlap skips seen IDs but keeps unseen late @s (0078)", async () => {
+  const { state, poller, adapter } = setup();
+  const chat = state.ensureChat("feishu", "oc_overlap", { name: "重叠群", kind: "group" });
+  const at = (id, epoch) => msg(id, epoch, {
+    chat_id: chat.chat_id, mentions: [{ id: "ou_me" }],
+  });
+  chat.duty.sweep_epoch = T0;
+  chat.duty.seen_ids = ["seen"];
+  adapter.messages = [];
+  adapter.atMe = [at("late", 980), at("seen", 990), at("too-old", 800), at("new", 1001)];
+  const out = await poller.probeForDuty(chat);
+  assert.deepEqual(out.candidates.map((m) => m.msg_id), ["late", "new"]);
+});
+
+test("at-me search failure leaves the cursor and the decision file untouched (0078)", async () => {
+  const { state, poller, adapter } = setup();
+  const chat = state.ensureChat("feishu", "oc_fail", { name: "搜索失败群", kind: "group" });
+  chat.duty.state = "queued";
+  chat.duty.trigger = "manual";
+  chat.duty.event_id = "d-fail";
+  chat.duty.attempts = 0;
+  chat.duty.sweep_epoch = 123;
+  const file = duty.decisionPath(state, "d-fail");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "{}");
+  adapter.messages = [];
+  adapter.searchAtMe = async () => { throw new Error("boom"); };
+  const r = await poller.startTriage(chat);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /at_me_failed/);
+  assert.equal(chat.duty.sweep_epoch, 123);
+  assert.equal(chat.duty.state, "queued");
+  assert.equal(fs.existsSync(file), false);
+});
+
+test("决策期间新到的 @ 不被算已消费（0078）", async () => {
+  const { state, poller, adapter } = setup();
+  const chat = state.ensureChat("feishu", "oc_gap", { name: "间隙群", kind: "group" });
+  chat.duty.sweep_epoch = 0;
+  adapter.atMe = [msg("at-1", 1000, { chat_id: chat.chat_id, mentions: [{ id: "ou_me" }] })];
+  const before = await poller.probeForDuty(chat);
+  assert.equal(before.candidates.length, 1);
+  const judged = {
+    upto: before.shown.at(-1).ts_epoch,
+    ids: before.shown.map((m) => m.msg_id),
+    backlog: 0, mode: "at_me", messages: [],
+  };
+  const ignored = await duty.applyDecision({
+    state, chat, decision: { action: "ignore", reason: "旧消息", confidence: 0.9 },
+    judged, im: { adapter: () => adapter },
+  });
+  assert.ok(ignored.ok);
+  assert.equal(chat.duty.sweep_epoch, judged.upto);
+  adapter.atMe = [msg("at-2", 1001, { chat_id: chat.chat_id, mentions: [{ id: "ou_me" }] })];
+  const after = await poller.probeForDuty(chat);
+  assert.deepEqual(after.candidates.map((m) => m.msg_id), ["at-2"]);
+});
+
+test("没有 judged 的旧调用不推进游标（0078）", async () => {
+  const { state, poller, adapter } = setup();
+  const chat = state.ensureChat("feishu", "oc_old", { name: "旧调用群", kind: "group" });
+  chat.duty.sweep_epoch = 42;
+  const r = await duty.applyDecision({
+    state, chat, decision: { action: "ignore", reason: "旧调用", confidence: 0.9 },
+    im: { adapter: () => adapter },
+  });
+  assert.ok(r.ok);
+  assert.equal(chat.duty.sweep_epoch, 42);
+});
+
+test("first sweep repairs old ignore/failed cursors once, never watching (0078)", async () => {
+  const { state, poller, adapter } = setup();
+  const now = Date.now() / 1000;
+  state.data.desk.baseline_at = now - 5000;
+  state.data.desk.last_sweep_at = 0;
+  state.data.desk.cursor_v2_at = 0;
+  const ignore = state.ensureChat("feishu", "oc_old_ignore", { name: "旧忽略群", kind: "group" });
+  ignore.duty.state = "ignore";
+  ignore.duty.sweep_epoch = now - 1000;
+  ignore.duty.seen_ids = ["old"];
+  const watching = state.ensureChat("feishu", "oc_old_watch", { name: "旧值守群", kind: "group" });
+  watching.watching = true;
+  watching.timer = 1;
+  watching.duty.state = "watch";
+  watching.duty.sweep_epoch = now - 1000;
+  adapter.atMe = [];
+  await poller.maybeSweep();
+  assert.ok(ignore.duty.sweep_epoch < now - 80000, "压回 24h floor");
+  assert.deepEqual(ignore.duty.seen_ids, []);
+  assert.equal(watching.duty.sweep_epoch, now - 1000, "值守中的群不动");
+  const cursor = state.data.desk.cursor_v2_at;
+  assert.ok(cursor > 0);
+  state.data.desk.last_sweep_at = 0;
+  const repaired = ignore.duty.sweep_epoch;
+  await poller.maybeSweep();
+  assert.equal(ignore.duty.sweep_epoch, repaired, "第二次不再压");
+  assert.equal(state.data.desk.cursor_v2_at, cursor);
+});
+
+test("window mode only sees the 10-message context and says so (0078)", async () => {
+  const { state, poller, adapter } = setup();
+  const chat = state.ensureChat("wecom", "wm_1", { name: "企微群", kind: "group" });
+  adapter.supportsAtMe = false;
+  chat.duty.sweep_epoch = 456;
+  adapter.messages = [
+    msg("w0", 1000, { chat_id: chat.chat_id }),
+    msg("w1", 1001, { chat_id: chat.chat_id, mentions: [{ id: "ou_me" }] }),
+  ];
+  const out = await poller.probeForDuty(chat);
+  assert.equal(out.mode, "window");
+  assert.equal(out.candidates.length, 1);
+  assert.equal(out.backlog, 0);
+  assert.equal(chat.duty.sweep_epoch, 456);
 });
 
 
@@ -1643,18 +1809,19 @@ test("queued duty triage opens the desk and applies a valid decision file", asyn
   assert.equal(fs.existsSync(path.join(state.dir, "duty", "decisions", `${chat.duty.event_id}.json`)), false);
 });
 
-test("sweep probe is read-only: no recent/watermark changes, only sweep_epoch", async () => {
+test("sweep probe is read-only: no recent/watermark/cursor changes", async () => {
   const { state, poller, adapter } = setup();
   const chat = state.ensureChat("feishu", "oc_sweep", { name: "新群", kind: "group" });
   chat.last_epoch = 100;
   chat.last_msg_id = "m0";
   chat.recent = [{ msg_id: "m0", kind: "fyi", state: "ignored", content: "" }];
   adapter.messages = [msg("m2", 200, { mentions: [{ id: "ou_me" }] })];
-  await poller.probeForDuty(chat, { readOnly: true });
+  const out = await poller.probeForDuty(chat, { readOnly: true });
   assert.equal(chat.last_epoch, 100);
   assert.equal(chat.last_msg_id, "m0");
   assert.deepEqual(chat.recent.map((m) => m.msg_id), ["m0"]);
-  assert.equal(chat.duty.sweep_epoch, T0 - 800);
+  assert.equal(chat.duty.sweep_epoch, 0, "探针不消费游标");
+  assert.equal(out.candidates.length, 1);
 });
 
 test("trial review runs once and applies ignore; attempts are reset on success", async () => {

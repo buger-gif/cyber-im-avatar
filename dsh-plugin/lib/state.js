@@ -135,6 +135,8 @@ export function defaultState() {
       workspace: "", dsh_session: "", session_bound_at: 0, session_turns: 0,
       prompt_session: "", last_turn: { ok: null, reason: "", at: 0 },
       last_error: "", baseline_at: 0, full_baseline_at: 0, baseline_group_ids: [], last_sweep_at: 0,
+      // 0078 一次性存量修复标记：写完即不再动 ignore/failed 群的水位。
+      cursor_v2_at: 0,
       // 分平台完整基线：飞书旧字段保留兼容，钉钉/企微各记各的，避免互相冒充。
       baselines: {},
     },
@@ -563,6 +565,7 @@ export class State {
         base.desk.last_turn = { ok: null, reason: "", at: 0 };
       }
       base.desk.full_baseline_at = Math.max(0, Number(base.desk.full_baseline_at) || 0);
+      base.desk.cursor_v2_at = Math.max(0, Number(base.desk.cursor_v2_at) || 0);
       base.desk.baseline_group_ids = Array.isArray(base.desk.baseline_group_ids)
         ? base.desk.baseline_group_ids.map(String).filter(Boolean).slice(0, 10000) : [];
       const rawBaselines = base.desk.baselines && typeof base.desk.baselines === "object"
@@ -757,6 +760,9 @@ export class State {
         attempts: Math.max(0, Number(input.duty?.attempts) || 0),
         error: String(input.duty?.error || "").slice(0, 160),
         sweep_epoch: Number(input.duty?.sweep_epoch) || 0,
+        // 0078 已判断候选 ID 环；最多 100 个，重叠窗去重用。
+        seen_ids: Array.isArray(input.duty?.seen_ids)
+          ? [...new Set(input.duty.seen_ids.map(String).filter(Boolean))].slice(-100) : [],
         member_count: Math.max(0, Number(input.duty?.member_count) || 0),
         last_hit_at: Number(input.duty?.last_hit_at) || 0,
         close_at: Number(input.duty?.close_at) || 0,

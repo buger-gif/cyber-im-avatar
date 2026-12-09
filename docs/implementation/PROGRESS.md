@@ -11,6 +11,7 @@
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-09 | 值守分诊不漏点名（0078，已归档）：探针改为“最近 10 条上下文 + 从 `duty.sweep_epoch` 起的个人 @ 候选”，飞书按本群 `--is-at-me` 搜、钉钉本地裁、企微 window 显式限制；候选前 40 + 余量，`seen_ids` 120 秒重叠去重；游标只在决策落盘后推进，搜索失败不 ignore；首轮把旧 ignore / failed 游标压回 24 小时前；532 测试绿 | `dsh-plugin/lib/{poller,duty,prompt,turns,state}.js`、`dsh-plugin/tests/{poller,prompt-rules}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`docs/specs/contracts/02-storage.md`、`docs/architecture/02-data.md`、`CHANGELOG.md`、`docs/specs/archive/0078-值守分诊不漏点名.md` |
 | 2026-12-09 | 运行态固定回复 + 非本人生产改动只记日报（0.33.0 已发布）：本人（或面板里）问运行态直接回「运行在 DSH 插件里」，不搜索 / 查文档 / 进程 / 体检、不展开，问是否在跑 / 报故障走面板体检；值守会话里的对方（非本人）让改代码 / 配置 / 重启 / 重新发布，只做需求分析、答疑与只读核实，记 §值守日报 P1，不直接动、不发布；本人（载荷标「本人（@自己）」）明确要求的照常；独立只读审查（skill / plugin）收口，补载荷硬门生产例外、P1 判据与运行态边界 | `SKILL.md`、`dsh-plugin/lib/prompt.js`、`dsh-plugin/tests/{prompt-rules,turns}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`dsh-plugin/README.md`、`CHANGELOG.md`、`docs/implementation/log/2026-12-09.md`、`dsh-plugin/market/index.json`、[publish run 48237754808](https://github.com/buger-gif/cyber-im-avatar/actions/runs/48237754808) |
 | 2026-12-08 | 0.32.1 发布（0077 工具开值班绑工作区进版）：Trusted Publishing run [48036471053](https://github.com/buger-gif/cyber-im-avatar/actions/runs/48036471053) 成功（4m4s），npm latest 0.32.1，tag `v0.32.1`，市场索引指向 0.32.1 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`docs/specs/archive/0077-工具开值班绑工作区.md` |
 | 2026-12-08 | 工具开值班绑加入工作区（0077，已归档）：`im_watch` 开的首个值守会话改按 `resolveJoinDefault` 绑加入默认工作区（与面板「加入值守」/ IM「启动」/ 自动分诊同序）；已绑定的不覆盖、空串不写绑定 | `dsh-plugin/lib/watch-tool.js`、`dsh-plugin/tests/watch-tool.test.mjs`、`docs/specs/archive/0077-工具开值班绑加入工作区.md`、`CHANGELOG.md` |
@@ -40,6 +41,11 @@
 
 ## 当前断点
 
+- **0078 已实现并归档（已验收，0.34.0 未发布）**：值守分诊改为“已判断游标 + @ 事件流”；
+  探针 = 最近 10 条上下文 + 游标后的个人 @ 候选（前 40 + 余量），`seen_ids` 120 秒重叠去重；
+  `sweep_epoch` 只在 `applyDecision()` 落盘后推进，探针 / 清查 / ignore 前不写；搜索失败保
+  queued；首轮把 24 小时内 ignore / failed 群的旧游标压回 24 小时前。`node --test` 532 绿、`python3 tests/run_tests.py` 217 绿、
+  `python3 scripts/verify_docs.py` 与 `bash scripts/gate.sh --quick` 通过；真实飞书群 / 企微窗口 / 钉钉真机挂账。
 - **0.33.0 已发布（含 0077 工具开值班绑工作区）**：`im_watch` 开的值守会话改按 `resolveJoinDefault` 绑加入默认工作区；已绑定不覆盖；0.33.0 以 523 测试、全量 gate 通过发布，publish run 48237754808（5m25s），npm latest、tag `v0.33.0`、市场索引已指向；运行态固定回复与生产改动边界随版。
 - **0074 / 0075 / 0076 已归档（已验收）**：截断不推进游标、逐会话 `fetchSince` 补拉、`capEpoch` 钉回未读水位；state 两轮瘦身（省略默认值、非值守不落 `recent` / `seen`、`.bak` 节流、30 天 / 2000 修剪、只给值守会话留指针、飞书链接存 position、基线群存指纹）。520 + 217 绿、quick gate 通过、副本 2.42MB → 0.39MB；真机挂账。
 - **0073 已归档（已验收）**：agent 会话里显式调 `im_watch` 开值班，发送不自动改值守；
@@ -72,13 +78,14 @@
 10. **0070 真机（中优先）**：经用户批准后，在测试群发一条带 `<at user_id="ou_..."></at>` 的回复，`+messages-mget` 确认 `mentions` 非空、客户端可点击。
 11. **0072 真机（中优先）**：值守私聊与群里各发一条自 @ 指令，确认结论出现在该会话、没有 @ 自己；草稿审批档位下确认结论仍是草稿。
 12. **0073 真机（中优先）**：在 DSH 工具列表确认 `im_watch` 出现，并对一个已同步私聊说「把某人开成值班」，看实测回执；重名时先给候选。工具只开值班，不开场外发。
+13. **0078 真机（中优先）**：找一个人少、可刷屏的测试群：连发 2–3 条个人 @ 再刷 20 条闲聊，确认分诊候选仍含这些 @、不再判 ignore；在值守台决策前再补一条 @，确认下一轮清查能再次起 turn；另用企微群看 window 限制行、钉钉群看 `+at-me` 本地裁。
 
 ## 下一步
 
 1. 等 awesome-dsh-plugin 描述更新 PR #18426 合并；评审要求改就推同一分支，不重开 PR。
 2. 等真实客户消息 / 媒体命中；只观察，不主动给真实客户或会话外的人发消息。
 3. 用户确认后清理历史待回；钉钉补真人闭环；补 0.5.0 屏蔽 UI 端到端截图。
-4. 0072 / 0073 / 0074 / 0075 真机等用户重启宿主后验；0.33.0 已按 runbook 发版并把 `prompt-stats` 读数抄进当日 log；S3 机制（本地 skill 源优先 bundled、doctor 不校验 hash）待小提交，旧 `dist/` 打包前重建。
+4. 0072 / 0073 / 0074 / 0075 / 0078 真机等用户重启宿主后验；0.33.0 已按 runbook 发版并把 `prompt-stats` 读数抄进当日 log；0.34.0（0078）等发版决定；S3 机制（本地 skill 源优先 bundled、doctor 不校验 hash）待小提交，旧 `dist/` 打包前重建。
 
 ## 规则性提醒
 

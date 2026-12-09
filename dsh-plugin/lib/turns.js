@@ -442,7 +442,8 @@ export class Turns {
    * 启动后立即返回；onDone 在 runTurn 结束回调里读决策文件。
    */
   async deskTriage(chat, {
-    eventId = "", trigger = "", review = false, messages = [], facts = {}, onDone = null,
+    eventId = "", trigger = "", review = false, messages = [], candidates = [],
+    backlog = 0, mode = "at_me", facts = {}, onDone = null,
   } = {}) {
     if (!this.hostReady()) return { ok: false, reason: "host_unavailable" };
     if (this.deskBusy()) return { ok: false, reason: "desk_busy" };
@@ -461,7 +462,7 @@ export class Turns {
     }
     const desk = this.state.data.desk || (this.state.data.desk = {});
     const prompt = buildDeskPrompt(chat, {
-      facts: { ...facts, event_id: eventId }, messages, review,
+      facts: { ...facts, event_id: eventId }, messages, candidates, backlog, mode, review,
     });
     const message = await makeUserMessage(prompt);
     const fake = {

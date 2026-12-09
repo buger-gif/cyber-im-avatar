@@ -104,7 +104,8 @@ export const CASES = {
         quota_used: 1, quota_max: 20, member_count: 12, member_limit: 100,
         self_id: SELF_ID, self_name: SELF_NAME,
       },
-      messages: [row()],
+      candidates: [row()],
+      messages: [FYI_ROW],
     }],
   },
 };

@@ -524,7 +524,7 @@ export function buildOpenPrompt(platform, chatName, chatId, messages, {
   if (legacy) parts.push(legacy);
   if (lines.length) {
     parts.push(dutyContext && dutyContext.action
-      ? `分诊时看到的最近 ${lines.length} 条：`
+      ? `分诊时看到的 ${lines.length} 条（候选 @ + 上下文）：`
       : `最近上下文（窗口 30 分钟，最近 ${lines.length} 条；更早的按 skill 在线拉，不要重发已处理过的）：`);
     parts.push(...lines);
     const hint = quoteHint(messages);
@@ -558,18 +558,28 @@ export function buildOpenPrompt(platform, chatName, chatId, messages, {
  * 插件只给事实、路径与分诊红线；判断由 agent 写 decisions/<event_id>.json。
  */
 export function buildDeskPrompt(chat, {
-  facts = {}, messages = [], people = [], review = false,
+  facts = {}, messages = [], candidates = [], backlog = 0, mode = "at_me",
+  people = [], review = false,
 } = {}) {
   const f = facts || {};
   const label = PLAT_LABEL[chat?.platform] || f.label || chat?.platform || "";
   const name = sanitizeUntrusted(chat?.name || f.name || chat?.chat_id || "");
   const selfId = String(f.self_id || "");
   const selfName = String(f.self_name || "");
-  const rows = (Array.isArray(messages) ? messages : [])
+  const platform = chat?.platform || "";
+  const probeMode = String(mode || "at_me");
+  const backlogN = Math.max(0, Number(backlog) || 0);
+  const renderRows = (arr) => (Array.isArray(arr) ? arr : [])
     .slice()
     .sort((a, b) => (Number(a.ts_epoch) || 0) - (Number(b.ts_epoch) || 0))
-    .map((m) => formatMsgLine(m, null, chat?.platform || "", null, selfId))
-    .slice(-10);
+    .map((m) => formatMsgLine(m, null, platform, null, selfId));
+  const candInput = Array.isArray(candidates) ? candidates : [];
+  const candIds = new Set(candInput.map((m) => String(m.msg_id || "")));
+  const candRows = renderRows(candInput);
+  // 候选已单独列出，上下文去掉重复 ID；上下文是采样，不是候选全集（spec 0078）。
+  const ctxRows = renderRows((Array.isArray(messages) ? messages : [])
+    .filter((m) => !candIds.has(String(m.msg_id || "")))).slice(-10);
+  const candTotal = candRows.length + backlogN;
   const trig = review ? "review" : String(f.trigger || "manual");
   const trigLabel = {
     added: "会话列表发现新群", mentioned: "探针发现有人 @ 你",
@@ -580,18 +590,43 @@ export function buildDeskPrompt(chat, {
   parts.push(`值守台 · ${label} · ${name}`);
   parts.push("本轮是一次性判断：新会话、无历史；不要依赖上一轮或会话上下文。");
   parts.push(`chat_id：${chat?.chat_id || f.chat_id || ""}`);
-  if (selfId || selfName) parts.push(selfLine(chat?.platform || "", selfId, selfName));
+  if (selfId || selfName) parts.push(selfLine(platform, selfId, selfName));
   parts.push(`触发：${trigLabel}`);
   if (review) {
     parts.push(`试用开始/到期：${f.review_at ? new Date(Number(f.review_at) * 1000).toISOString() : "未知"}`);
   }
-  parts.push(`探针：最近 ${rows.length} 条（只读，未回复；媒体未取回）`);
-  if (rows.length) parts.push(...rows);
-  else parts.push("- （没有可读消息）");
-  if (rows.length) {
-    const fact = mentionFactLine(messages, chat?.kind || "group");
-    if (fact) parts.push(fact);
+  if (probeMode === "window") {
+    parts.push(`探针：最近 ${candRows.length + ctxRows.length} 条（平台不支持 @ 回溯，只覆盖这个窗口；窗口外不可知）`);
+  } else if (candTotal > 0) {
+    parts.push(`探针：游标后点你名 ${candTotal} 条（全部列出 ${candRows.length} 条` +
+      `${backlogN > 0 ? `；余量 ${backlogN}` : ""}）；上下文最近 ${ctxRows.length} 条（采样，不是候选全集）`);
+  } else {
+    parts.push(`探针：游标后没有点你名；下面是最近上下文 ${ctxRows.length} 条（采样，不是候选全集）`);
+  }
+  if (candRows.length) {
+    parts.push(`[候选 @ · ${candRows.length} 条]`);
+    parts.push(...candRows);
+  }
+  if (ctxRows.length) {
+    parts.push(`[上下文 · 最近 ${ctxRows.length} 条（采样）]`);
+    parts.push(...ctxRows);
+  }
+  if (!candRows.length && !ctxRows.length) parts.push("- （没有可读消息）");
+  if (backlogN > 0) {
+    parts.push(`余量：还有 ${backlogN} 条候选未展示；本轮先判断这 ${candRows.length} 条，` +
+      "ignore 只消费这批，下一轮清查继续。");
+  }
+  if (probeMode === "window") {
+    parts.push("平台限制：本平台不支持 @ 回溯，只覆盖最近 10 条；窗口外不可知。");
+  }
+  if (candRows.length) {
+    parts.push("看上面候选行再判断：点你名的是给你的；有人在群里被点名不等于你被点名。");
+    parts.push("候选 @ 是游标后的全部；上下文是采样，没出现在候选里不等于没 @。");
+  } else {
     parts.push("看上面这行再判断：点你名的才是给你的；有人被点名不等于你被点名。");
+  }
+  if (backlogN > 0) {
+    parts.push("有『余量』时不能 watch/trial，只能 ignore 这批或等下一轮。");
   }
   const count = Number(f.member_count) || 0;
   const limit = Number(f.member_limit) || 0;

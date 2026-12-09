@@ -56,6 +56,10 @@ const DELIVER_BATCH = 30;
 const TRIGGER_WINDOW_SEC = 10 * 60;
 /** 兜底节流：全局每分钟最多起 5 个会话，超出排队到下一跳（本人指令不受限）。 */
 const WAKE_MAX_PER_MIN = 5;
+/** 值守台单轮最多展示的候选 @；余量写进载荷，游标停在最后一条展示的候选（spec 0078）。 */
+const MAX_DESK_CANDIDATES = 40;
+/** @ 搜索与已判断游标的重叠窗，吸收平台索引延迟；与账号级消息流一致。 */
+const AT_ME_OVERLAP_SEC = 120;
 
 
 function nowSec() {
@@ -1890,44 +1894,94 @@ export class Poller {
   }
 
   /**
-   * 一次性探针：拉 10 条、消费水位、查人数。review 只读、不消费。
-   * 返回原始消息（未清正文）；失败抛错，由 startTriage 记账。
+   * 一次性探针：拉最近 10 条上下文 + 从消费游标扫 @ 候选，不消费游标。
+   * 返回 {context,candidates,shown,backlog,scanned_until,mode,error}；
+   * at-me 搜索失败抛 at_me_failed，由 startTriage 记账并重试，不能用「只看到 10 条」ignore。
    */
   async probeForDuty(chat, { review = false, readOnly = false } = {}) {
     await this.whoami(chat.platform);
     const ident = this.identity[chat.platform];
     if (!ident?.ok || !ident.self_id) throw new Error("identity_unavailable");
-    const r = await this.im.adapter(chat.platform).fetchMessages(chat.chat_id, { limit: 10 });
+    const adapter = this.im.adapter(chat.platform);
+    const r = await adapter.fetchMessages(chat.chat_id, { limit: 10 });
     if (!r.ok) throw new Error(String(r.error || "fetch failed").slice(0, 200));
     const selfIds = this.selfIds(chat.platform);
-    const messages = r.messages.slice(0, 10).map((m) => ({
+    const names = this.selfNames(chat.platform);
+    const isMine = (m) => this.isSelf(chat.platform, m.sender_id);
+    const isAtMe = (m) => !isMine(m)
+      && (isMention(m, selfIds, names) || (chat.platform === "dingtalk" && m.server_at_me));
+    const decorate = (m) => ({
       ...m, platform: chat.platform, chat_id: chat.chat_id,
-      is_self: this.isSelf(chat.platform, m.sender_id),
-    }));
-    const baseline = !chat.last_epoch && !chat.last_msg_id;
-    const names0 = this.selfNames(chat.platform);
-    const anyMention = messages.some((m) => !m.is_self && isMention(m, selfIds, names0));
-    for (const m of messages) {
-      m.kind = m.is_self ? "out" : (isMention(m, selfIds, names0) ? "mention" : "fyi");
+      is_self: isMine(m),
+      kind: isMine(m) ? "out" : (isAtMe(m) ? "mention" : "fyi"),
+    });
+    const context = r.messages.slice(0, 10).map(decorate);
+    const mode = adapter.supportsAtMe ? "at_me" : "window";
+    const now = nowSec();
+    let candidates = [];
+    let scanned_until = 0;
+    if (mode === "at_me") {
+      const cursor = Number(chat.duty?.sweep_epoch) || 0;
+      const lookback = Math.max(1, Number(this.dutyCfg().sweep_lookback_hours) || 24);
+      const start = Math.min(now, cursor > 0
+        ? Math.max(0, cursor - AT_ME_OVERLAP_SEC)
+        : now - lookback * 3600);
+      let found;
+      try {
+        found = await adapter.searchAtMe({
+          start: new Date(start * 1000), end: new Date(now * 1000), chatIds: [chat.chat_id],
+        });
+      } catch (e) {
+        throw new Error("at_me_failed: " + String(e?.message || e).slice(0, 160));
+      }
+      if (!found.ok) {
+        throw new Error("at_me_failed: " + String(found.error || "unknown").slice(0, 160));
+      }
+      scanned_until = now;
+      const seen = new Set((Array.isArray(chat.duty?.seen_ids) ? chat.duty.seen_ids : [])
+        .map(String));
+      const byId = new Map();
+      for (const raw of found.items || []) {
+        if (String(raw.chat_id || "") !== String(chat.chat_id)) continue;
+        const epoch = Number(raw.ts_epoch) || 0;
+        if (!epoch || epoch > now) continue;
+        if (!isAtMe(raw)) continue;
+        const id = String(raw.msg_id || "");
+        if (!id || seen.has(id)) continue;
+        // 游标之后一律候选；游标前 120 秒内只有没见过的迟到 ID 才算。
+        if (epoch < cursor - AT_ME_OVERLAP_SEC) continue;
+        byId.set(id, decorate({ ...raw, kind: "mention" }));
+      }
+      // 搜索索引可能短暂滞后；上下文里已经看到的个人 @ 不能因为搜索没回就丢掉。
+      // 仍按 seen_ids / 游标重叠过滤，保证不会重复消费。
+      for (const m of context) {
+        if (m.kind !== "mention") continue;
+        const id = String(m.msg_id || "");
+        const epoch = Number(m.ts_epoch) || 0;
+        if (!id || seen.has(id) || epoch < cursor - AT_ME_OVERLAP_SEC) continue;
+        if (!byId.has(id)) byId.set(id, m);
+      }
+      candidates = [...byId.values()].sort((a, b) =>
+        (Number(a.ts_epoch) || 0) - (Number(b.ts_epoch) || 0));
+    } else {
+      // 企微没有 @ 回溯：窗口模式只认最近 10 条里的个人 @，限制写进载荷。
+      candidates = context.filter((m) => m.kind === "mention")
+        .sort((a, b) => (Number(a.ts_epoch) || 0) - (Number(b.ts_epoch) || 0));
+      scanned_until = context.reduce((max, m) => Math.max(max, Number(m.ts_epoch) || 0), 0);
     }
+    // 候选已单独列出，上下文去掉重复 ID，避免同一条 @ 在各出现一次。
+    const candIds = new Set(candidates.map((m) => String(m.msg_id)));
+    const contextOnly = context.filter((m) => !candIds.has(String(m.msg_id)));
+    const shown = candidates.slice(0, MAX_DESK_CANDIDATES);
+    const backlog = Math.max(0, candidates.length - shown.length);
     if (!review && !readOnly) {
-      this.process(chat, messages, { baseline, platform: chat.platform, advance: true });
-      if (anyMention && chat.duty?.trigger === "added") chat.duty.trigger = "mentioned";
-      const newest = Math.max(Number(chat.last_epoch) || 0,
-        ...messages.map((m) => Number(m.ts_epoch) || 0));
-      chat.duty = chat.duty || {};
-      chat.duty.sweep_epoch = Math.max(Number(chat.duty.sweep_epoch) || 0, newest);
-    } else if (!review) {
-      // sweep 只更新自己的水位；不写 recent / last_sync / 正常水位。
-      const newest = Math.max(Number(chat.duty?.sweep_epoch) || 0,
-        ...messages.map((m) => Number(m.ts_epoch) || 0));
-      chat.duty = chat.duty || {};
-      chat.duty.sweep_epoch = newest;
+      const baseline = !chat.last_epoch && !chat.last_msg_id;
+      this.process(chat, context, { baseline, platform: chat.platform, advance: true });
+      chat.last_sync = nowSec();
     }
-    await this.memberCountFor(chat);
-    if (!review && !readOnly) chat.last_sync = nowSec();
-    this.state.save();
-    return messages;
+    if (!readOnly) await this.memberCountFor(chat);
+    if (!readOnly) this.state.save();
+    return { context: contextOnly, candidates, shown, backlog, scanned_until, mode, error: "" };
   }
 
   dutyFacts(chat) {
@@ -1972,18 +2026,8 @@ export class Poller {
     const eventId = d.event_id;
     // 用户可能在探针 / 查人数期间用启动指令接管：旧事件不能再覆盖 watch。
     const superseded = () => chat.duty !== d || d.by === "user" || d.event_id !== eventId;
-    // 决策文件已经写好（上一轮回调丢了 / 进程重启）：先应用，不重复起 turn。
-    const early = await duty.consumeDecision({
-      state: this.state, chat, turns: this.turns, profiles: this.turns?.profiles || null, im: this.im,
-    });
-    if (early.ok) return { ok: true, applied: true };
-    if (early.error && early.error !== "no_decision") {
-      if (review) {
-        d.attempts = Math.max(1, Number(d.attempts) || 0) + 1;
-        this.state.save();
-      }
-      return { ok: false, reason: early.error };
-    }
+    // 决策文件和它看到的候选集必须同一快照：本轮以新扫描为准，先删同 event_id 的残留文件。
+    try { fs.unlinkSync(duty.decisionPath(this.state, eventId)); } catch { /* best effort */ }
     // 自动路径先在插件侧筛人数：超过上限、或平台根本给不出人数时，agent 只能 ignore，
     // 没必要为一次注定 ignore 的判断起 turn 花 token。手动事件保留（用户显式要求）。
     const limit = Number(this.dutyCfg().max_group_members) || 0;
@@ -2010,9 +2054,9 @@ export class Poller {
     if (!review) d.triaged_at = nowSec();
     d.error = "";
     this.state.save();
-    let messages;
+    let probe;
     try {
-      messages = await this.probeForDuty(chat, { review, readOnly: review || d.trigger === "sweep" });
+      probe = await this.probeForDuty(chat, { review, readOnly: review || d.trigger === "sweep" });
     } catch (e) {
       const reason = String(e?.message || e).slice(0, 160);
       d.state = review ? "trial" : ((d.attempts >= 2) ? "failed" : "queued");
@@ -2021,10 +2065,23 @@ export class Poller {
       return { ok: false, reason };
     }
     if (superseded()) return { ok: false, reason: "superseded" };
+    if (!review && d.trigger === "added" && probe.candidates.length) d.trigger = "mentioned";
+    // 插件私有快照：agent 不能写；游标只在这批评完、决策落盘后越过它。
+    const judged = {
+      upto: probe.backlog > 0
+        ? (probe.shown.length ? Number(probe.shown[probe.shown.length - 1].ts_epoch) || 0 : 0)
+        : Number(probe.scanned_until) || 0,
+      ids: probe.shown.map((m) => String(m.msg_id || "")).filter(Boolean),
+      backlog: probe.backlog,
+      mode: probe.mode,
+      messages: [...probe.shown, ...probe.context]
+        .sort((a, b) => (Number(a.ts_epoch) || 0) - (Number(b.ts_epoch) || 0)),
+    };
     const facts = this.dutyFacts(chat);
     const r = await this.turns.deskTriage(chat, {
-      eventId: d.event_id, trigger: d.trigger, review, messages, facts,
-      onDone: () => this.finishTriage(chat, { review, messages }),
+      eventId: d.event_id, trigger: d.trigger, review, messages: probe.context,
+      candidates: probe.shown, backlog: probe.backlog, mode: probe.mode, facts,
+      onDone: () => this.finishTriage(chat, { review, judged }),
     });
     if (!r.ok) {
       d.state = review ? "trial" : ((d.attempts >= 2) ? "failed" : "queued");
@@ -2034,7 +2091,7 @@ export class Poller {
     return r;
   }
 
-  async finishTriage(chat, { review = false, messages = [] } = {}) {
+  async finishTriage(chat, { review = false, judged = null } = {}) {
     const current = this.state.getChat(chat.platform, chat.chat_id);
     if (!current) return;
     const d = current.duty;
@@ -2043,7 +2100,7 @@ export class Poller {
     if (d.by === "user") return;
     const r = await duty.consumeDecision({
       state: this.state, chat: current, turns: this.turns, profiles: this.turns?.profiles || null, im: this.im,
-      contextMessages: messages,
+      judged,
     });
     if (r.ok) {
       d.error = "";
@@ -2162,9 +2219,21 @@ export class Poller {
     const last = Number(desk.last_sweep_at) || 0;
     if (last && nowSec() - last < every * 60) return false;
     desk.last_sweep_at = nowSec();
-    this.state.save();
     const lookback = Math.max(1, Number(cfg.sweep_lookback_hours) || 24);
     const floor = nowSec() - lookback * 3600;
+    // 0078 一次性修复：旧代码把 ignore/failed 群的 @ 提前记成已消费；把 24 小时内的
+    // 水位压回 floor，让清查重新看到它们。watching/retired 不动，避免重复开场。
+    if (!(Number(desk.cursor_v2_at) > 0)) {
+      for (const c of this.state.listChats()) {
+        const st = c.duty?.state || "none";
+        if (!["ignore", "failed"].includes(st)) continue;
+        if (!(Number(c.duty?.sweep_epoch) > floor)) continue;
+        c.duty.sweep_epoch = floor;
+        c.duty.seen_ids = [];
+      }
+      desk.cursor_v2_at = nowSec();
+    }
+    this.state.save();
     const baseline = feishuBaseline;
     let scanned = 0;
     let queued = 0;
@@ -2206,7 +2275,6 @@ export class Poller {
               duty.newEvent(chat, "sweep");
               chat.duty.last_hit_at = Math.max(Number(chat.duty.last_hit_at) || 0,
                 Math.min(newest, nowSec()));
-              chat.duty.sweep_epoch = Math.max(Number(chat.duty.sweep_epoch) || 0, newest);
               queued += 1;
             }
           }
@@ -2247,7 +2315,6 @@ export class Poller {
               duty.newEvent(chat, "sweep");
               chat.duty.last_hit_at = Math.max(Number(chat.duty.last_hit_at) || 0,
                 Math.min(newest, nowSec()));
-              chat.duty.sweep_epoch = Math.max(Number(chat.duty.sweep_epoch) || 0, newest);
               queued += 1;
             }
           }

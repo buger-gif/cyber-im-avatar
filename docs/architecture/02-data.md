@@ -106,15 +106,20 @@ Markdown，都不在 `state.json` 里。**群两层，单聊一份**：
 插件壳支持 `feishu` / `wecom` / `dingtalk`，`config.platforms` 是启用开关（默认前两个）。
 没启用的平台不跑 `whoami`、不轮询；存量 `dingtalk` 会话保留在 state，启用后照常拉取。
 
-## 值守分诊：一次发现，@ 才重判
+## 值守分诊：已判断游标 + @ 事件流
 
 - 第一次成功刷会话列表按平台建 `desk.baselines.<platform>`；那一刻已在的群是**存量**，之后不读、
   不分诊、不清查。首轮/0.18.0 升级会做一次**完整分页**，把第一页之后的旧群也先登记成存量；
   否则旧群今天才出现会被误当新群。钉钉不借用飞书的基线。基线之后真正新出现的群才进
   `chats[].duty`，第一次判一次；之后只有**新的个人 @** 才判第二次；没有 @ 不跑模型。
-- 飞书用 `im +messages-search --is-at-me --chat-type group` 拉跨群 @我，`--is-at-me` 会带
+- 分诊探针 = 最近 10 条上下文 + 从 `duty.sweep_epoch` 起的个人 @ 候选。飞书用
+  `im +messages-search --is-at-me --chat-type group --chat-id <本群>`；`--is-at-me` 会带
   @all/@everyone，插件必须再用 `isMention` 过滤。钉钉用 `chat +at-me --days`，服务端已按个人
-  @ 过滤（结果带 `server_at_me`），本地仍按时间窗裁剪；企微没有 mentions，不扫。
+  @ 过滤（结果带 `server_at_me`），本地再按时间窗裁。企微没有 mentions，只能把最近 10 条里的
+  个人 @ 当窗口候选，载荷写明窗口外不可知。
+- 候选不采样：按时间升序取前 40 条，余量写进载荷；`duty.seen_ids` 保存最近 100 个已判断 ID，
+  游标前 120 秒重叠窗靠它去重。`duty.sweep_epoch` 只在决策落盘后推进，探针 / 清查 / ignore
+  前的路径都不写；`maybeSweep()` 只发现、入队，不推游标。
 - 判定不放在群会话：cwd 固定 `<state.dir>/duty/`，每次判断**新建值守台会话**（一次性、无历史），
   只写 `decisions/<event_id>.json`；插件校验后执行。`policy.md` 在插件安装/启动时写入初始版本
   （缺/空才补，已有内容不覆盖），agent 可自行维护。旧值守台会话留在 DSH 历史，不删。
