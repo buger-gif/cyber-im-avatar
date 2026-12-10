@@ -195,6 +195,7 @@ test("wake and open prompts declare the send mode on first turn and after a swit
   });
   assert.match(auto, /发送方式：全自动/);
   assert.match(auto, /不问「要不要发」/);
+  assert.match(auto, /发完回显「发给谁 \+ 原文」/);
   assert.match(auto, /不自动发/);
   assert.doesNotMatch(auto, /发送方式：草稿审批/);
 
