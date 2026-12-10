@@ -332,7 +332,7 @@ test("untrusted chat text cannot inject a DSH skill gesture or HTML comment", ()
 });
 
 class FakeHost {
-  constructor({ reply = "收到", auto = true } = {}) {
+  constructor({ reply = "收到", auto = true, steer = false, removeResult = false } = {}) {
     this.reply = reply;
     this.auto = auto;
     this.events = [];
@@ -341,6 +341,7 @@ class FakeHost {
     this.created = [];
     this.flushed = 0;
     this.cancelCalls = [];
+    this.steers = [];
     this.agent = {
       id: "session-1",
       status: "idle",
@@ -348,7 +349,7 @@ class FakeHost {
         id: "session-1", header: { cwd: "" },
         requestHeader: () => ({ config: { provider: "test", model: "test-model" } }),
       },
-      inbox: { removed: [], remove(id) { this.removed.push(id); } },
+      inbox: { nextTurn: [], nextStep: [], removed: [] },
       cancel: (cause, options) => {
         this.cancelled = true;
         this.cancelCalls.push({ cause, options });
@@ -366,6 +367,22 @@ class FakeHost {
         });
       },
     };
+    // inbox.remove 返回值可配：true = 载荷还在 next-turn 队列，可撤回重发（spec 0081）。
+    this.agent.inbox.remove = (id) => {
+      this.agent.inbox.removed.push(id);
+      for (const q of [this.agent.inbox.nextTurn, this.agent.inbox.nextStep]) {
+        const at = q.findIndex((m) => (typeof m === "string" ? m : m?.id) === id);
+        if (at >= 0) q.splice(at, 1);
+      }
+      return removeResult;
+    };
+    if (steer) {
+      this.agent.steer = (message) => {
+        this.steers.push(message);
+        this.agent.inbox.nextTurn.push(message);
+        return true;
+      };
+    }
     this.sessionController = {
       resolveAgent: async (sid) => { this.resolveCalls = (this.resolveCalls || 0) + 1; return sid === this.agent.id ? { agent: this.agent } : {
         error: { code: "session/not-found", message: "missing" },
@@ -2224,6 +2241,77 @@ test("wake interrupts a running turn through progress handoff", async () => {
   }] });
   assert.equal(second.started, true);
   assert.equal(calls.handoff, 1);
+  turns.stopAll();
+});
+
+test("a running plugin turn takes the new message as a steer instead of an interrupt (spec 0081)", async () => {
+  const { chat, host, turns } = setup({ auto: false, steer: true });
+  await turns.wake(chat, { batch: [{
+    msg_id: "m1", sender_id: "ou_other", sender_name: "客户",
+    content: "先做的活", ts: "t1", ts_epoch: 110, kind: "dm", state: "new",
+  }] });
+  // 载荷已进上下文、这一轮还在跑。
+  host.emit({ type: "turn/start", data: { turn: 1 } });
+  host.emit({ type: "user/message", data: { id: host.followups[0].id } });
+
+  const steered = await turns.wake(chat, { batch: [{
+    msg_id: "m2", sender_id: "ou_other", sender_name: "客户",
+    content: "群里新问题", ts: "t2", ts_epoch: 111, kind: "dm", state: "new",
+  }] });
+  assert.equal(steered.steered, true);
+  assert.equal(host.followups.length, 1, "不另起一轮");
+  assert.equal(host.steers.length, 1, "插进在飞的轮次");
+  assert.equal(host.cancelCalls.length, 0, "不打断正在做的工作");
+  assert.match(host.steers[0].content[0].text, /插话/);
+  assert.match(host.steers[0].content[0].text, /群里新问题/);
+
+  // 插话进上下文后这一轮正常收口，不留未完成的句柄。
+  host.emit({ type: "user/message", data: { id: host.steers[0].id } });
+  host.emit({ type: "turn/end", data: { turn: 1, reason: { kind: "completed" } } });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(turns.active.size, 0);
+  turns.stopAll();
+});
+
+test("a wake that lands before the payload was claimed is merged and resent once (spec 0081)", async () => {
+  const { chat, host, turns } = setup({ auto: false, removeResult: true });
+  await turns.wake(chat, { batch: [{
+    msg_id: "m1", sender_id: "ou_other", sender_name: "客户",
+    content: "第一条", ts: "t1", ts_epoch: 110, kind: "dm", state: "new",
+  }] });
+  assert.equal(host.followups.length, 1);
+
+  await turns.wake(chat, { batch: [{
+    msg_id: "m2", sender_id: "ou_other", sender_name: "客户",
+    content: "第二条", ts: "t2", ts_epoch: 111, kind: "dm", state: "new",
+  }] });
+  assert.equal(host.followups.length, 2, "撤回旧载荷后合起来重发一次");
+  assert.equal(host.steers.length, 0);
+  assert.equal(host.cancelCalls.length, 0, "载荷没进上下文，不需要打断 agent");
+  const text = host.followups[1].content[0].text;
+  assert.match(text, /第一条/);
+  assert.match(text, /第二条/);
+  turns.stopAll();
+});
+
+test("a steer the turn never claims is interrupted and resent after the timeout (spec 0081)", async () => {
+  const { chat, host, turns } = setup({ auto: false, steer: true }, { steerTimeoutMs: 30 });
+  await turns.wake(chat, { batch: [{
+    msg_id: "m1", sender_id: "ou_other", sender_name: "客户",
+    content: "先做的活", ts: "t1", ts_epoch: 110, kind: "dm", state: "new",
+  }] });
+  host.emit({ type: "turn/start", data: { turn: 1 } });
+  host.emit({ type: "user/message", data: { id: host.followups[0].id } });
+  await turns.wake(chat, { batch: [{
+    msg_id: "m2", sender_id: "ou_other", sender_name: "客户",
+    content: "群里新问题", ts: "t2", ts_epoch: 111, kind: "dm", state: "new",
+  }] });
+  assert.equal(host.steers.length, 1);
+
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(host.cancelCalls.length >= 1, true, "3 分钟没被消费就插件主动打断");
+  assert.equal(host.followups.length, 2, "插话合成一轮重新发出");
+  assert.match(host.followups[1].content[0].text, /群里新问题/);
   turns.stopAll();
 });
 

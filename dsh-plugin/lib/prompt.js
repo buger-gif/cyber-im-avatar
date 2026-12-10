@@ -295,6 +295,10 @@ const OPEN_NOTE = "开场轮：读上下文与记忆，按下面的默认值判�
 const START_OPEN_NOTE =
   "启动只是开关：别回它，也别 @ 本人（会再唤醒）；需要回的按 skill 处理。";
 
+/** 插话载荷（spec 0081）：本轮还在跑，新消息插进来，不打断手上工作。 */
+const STEER_LINE =
+  "（插话：这一轮还在跑，这是新消息；先按需处理，别停下手上的事。）";
+
 /**
  * 不可逆动作的硬门：自包含，不依赖 skill 是否还在上下文里（压缩后也要在）。
  * 只在首轮 / 压缩后声明一次，逐轮复读会让载荷重新变长。
@@ -426,7 +430,7 @@ export function buildWakePrompt(platform, chatName, chatId, messages, {
   wakeMode = "mention", resetMin = 0, kind = "group", single = false,
   sendMode = "draft", legacyPath = "", legacyHistory = "", announced = null,
   selfId = "", selfName = "", rightsCustom = false, silentCount = 0,
-  progressCard = false, gap = false,
+  progressCard = false, gap = false, steer = false,
 } = {}) {
   const label = PLAT_LABEL[platform] || platform;
   const safeName = sanitizeUntrusted(chatName || chatId);
@@ -460,12 +464,14 @@ export function buildWakePrompt(platform, chatName, chatId, messages, {
     // 压缩 / 重启后会话里可能已经没有规则与路径：补一次运行形态与记忆文件，
     // 否则「只改载荷给出的文件」会变成没有路径可改。正常续轮不带。
     const refill = fresh ? [RUNTIME_LINE, memoryLine(bookPath, single)] : [];
-    return [...refill, ...lines, legacy, ...peopleBlock, ...facts, ...deltas, ...hard]
+    return [...(steer ? [STEER_LINE] : []), ...refill, ...lines, legacy, ...peopleBlock,
+      ...facts, ...deltas, ...hard]
       .filter(Boolean).join("\n");
   }
   return [
     "/cyber-im-avatar",
-    ...(interrupted ? ["（上一轮被新消息打断，以最新上下文为准；未完成的事重新判断。）"] : []),
+    ...(steer ? [STEER_LINE]
+      : interrupted ? ["（上一轮被新消息打断，以最新上下文为准；未完成的事重新判断。）"] : []),
     `值守命中 · ${label} · ${safeName} · 新消息`,
     `chat_id：${chatId}`,
     ...(selfId || selfName ? [selfLine(platform, selfId, selfName)] : []),

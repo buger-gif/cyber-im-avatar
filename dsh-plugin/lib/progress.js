@@ -390,6 +390,10 @@ export class ProgressTracker {
     this.finalPending = false;
     this.creating = false;
     this.handoff = false;
+    // 子任务保活（spec 0081）：本轮已结束但子 agent 还在跑，卡先不收口。
+    this.deferred = false;
+    this.deferredResult = null;
+    this.subagentCount = 0;
     this.recalledId = "";
     this.recallInFlight = false;
     this.recallPending = false;
@@ -626,7 +630,7 @@ export class ProgressTracker {
   }
 
   scheduleHeartbeat() {
-    if (this.finished || this.dead || this.stopped) return;
+    if (this.finished || this.dead || this.stopped || this.deferred) return;
     const age = nowMs(this.now) - (this.cardCreatedAt || nowMs(this.now));
     const delay = age < 120_000 ? 10_000 : age < 600_000 ? 30_000 : 60_000;
     this.schedulePatch(delay);
@@ -751,8 +755,42 @@ export class ProgressTracker {
       });
   }
 
+  /**
+   * 本轮结束但还有子 agent 在跑（spec 0081）：卡先不收口，改口径保活。
+   * 等最后一个子任务结束时由 ProgressCards.release() 按 deferredResult 收口。
+   */
+  deferFinish(result, count) {
+    if (this.finished || this.stopped || this.dead || !this.msgId) return false;
+    if (!this.deferred) this.deferredResult = result;
+    this.deferred = true;
+    if (count > 0) this.subagentCount = count;
+    this.marker = {
+      now: `已转交 ${Math.max(1, this.subagentCount)} 个子任务，完成后通知你`,
+      next: "子任务完成后我汇总回复",
+    };
+    if (this.createTimer) this.clearTimer(this.createTimer);
+    if (this.patchTimer) this.clearTimer(this.patchTimer);
+    this.createTimer = null;
+    this.patchTimer = null;
+    this.dirty = false;
+    this.patch();
+    return true;
+  }
+
+  /** 最后一个子任务结束：按本轮结果收口（spec 0081）。 */
+  release() {
+    if (!this.deferred) return false;
+    const result = this.deferredResult;
+    this.deferred = false;
+    this.deferredResult = null;
+    this.finish(result || { ok: true });
+    return true;
+  }
+
   finish(result = {}) {
     if (this.finished || this.stopped) return;
+    this.deferred = false;
+    this.deferredResult = null;
     const out = this.recentOutbound();
     if (out) { this.sent(out); return; }
     this.finished = true;
@@ -877,12 +915,24 @@ export class ProgressCards {
     if (tracker.finished) this.active.delete(key);
   }
 
-  finish(platform, chatId, turnId, result) {
+  finish(platform, chatId, turnId, result, { pending = 0 } = {}) {
     const key = chatKey(platform, chatId);
     const tracker = this.active.get(key);
     if (!tracker || tracker.turnId !== String(turnId)) return;
+    // 子 agent 还在跑：卡保活到最后一个结束（spec 0081）。
+    if (pending > 0 && tracker.deferFinish(result, pending)) return;
     tracker.finish(result);
     if (tracker.finished || tracker.stopped) this.active.delete(key);
+  }
+
+  /** 子任务全部结束：把被保活的卡按本轮结果收口（spec 0081）。 */
+  release(platform, chatId) {
+    const key = chatKey(platform, chatId);
+    const tracker = this.active.get(key);
+    if (!tracker || !tracker.deferred) return false;
+    tracker.release();
+    if (tracker.finished || tracker.stopped) this.active.delete(key);
+    return true;
   }
 
   cancel(platform, chatId, turnId) { this.finish(platform, chatId, turnId, { ok: false, reason: "cancelled" }); }

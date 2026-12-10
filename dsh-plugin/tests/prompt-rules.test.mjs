@@ -37,6 +37,7 @@ const BUDGET = {
   "open-probe-failed": { lines: 18, chars: 760 },
   "wake-first": { lines: 17, chars: 710 },
   "wake-steady": { lines: 2, chars: 200 },
+  "wake-steer": { lines: 3, chars: 160 },
   "wake-gap": { lines: 16, chars: 600 },
   warm: { lines: 15, chars: 820 },
   desk: { lines: 34, chars: 1800 },

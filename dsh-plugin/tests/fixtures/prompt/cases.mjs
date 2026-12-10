@@ -81,6 +81,14 @@ export const CASES = {
       selfId: SELF_ID, selfName: SELF_NAME, announced: ANNOUNCED,
     }],
   },
+  // 插话（spec 0081）：在跑的轮次收到新消息，只追加一行说明 + 新消息行。
+  "wake-steer": {
+    kind: "wake",
+    args: ["feishu", "示例项目群", "oc_demo", [row()], {
+      bookPath: BOOK, firstTurn: false, steer: true, sendMode: "auto", kind: "group",
+      selfId: SELF_ID, selfName: SELF_NAME, announced: ANNOUNCED,
+    }],
+  },
   // 真缺口（停机/落后）：只提示一次，措辞不说「刷屏」（spec 0068）。
   "wake-gap": {
     kind: "wake",
