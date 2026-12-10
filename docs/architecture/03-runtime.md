@@ -22,7 +22,11 @@ dsh plugin --profile web add dsh-cyber-im-avatar
 ```
 poller 判定命中
   └─ turns.wake(chat)
-       ├─ 先取消同会话在飞 turn（agent.inbox.remove / agent.cancel）
+       ├─ 同会话有在飞轮次：不先取消，按序处理
+       │    ├─ 插话：agent.steer 插到最近 step 边界（事件 steer）
+       │    ├─ 旧载荷还在 inbox 未被 agent 认领 → inbox.remove 撤回、与新消息合并重发（事件 merge）
+       │    └─ 插话 180 秒仍未被消费 → remove + agent.cancel + 合并重发（事件 steer_timeout / cancel）
+       ├─ 保温轮（warm）遇真实消息：直接取消保温轮，开真实轮
        ├─ 闲置超阈值先解绑旧会话：这一轮进新会话
        ├─ resolveAgent(dsh_session) 或 create({workspaceId|cwd})
        ├─ 每次唤醒只追加本次新消息（首轮带入口与记忆文件路径：单聊一份人物档案，
@@ -30,11 +34,17 @@ poller 判定命中
        │  关注程度只在首轮 / 开场与切档后的第一轮声明）
        ├─ 只对本批待回消息下载媒体：图片 → attachments image block，
        │  文件/音视频 → 本地路径；未适配/失败只留标记
-       ├─ agent.followup(createUserMessage(prompt, imageParts))
+       ├─ agent.followup(createUserMessage(prompt, imageParts))（没有在飞轮次时才走这里）
        ├─ 给本批 @ 消息点 Get 回执（仅飞书；失败不影响 turn；dsh.ack_reaction 可关）
        ├─ ctx.sessions.flush(agent.session)
        └─ 听 session/event：turn/start → user/message(id 匹配) → turn/end
 ```
+
+- **新消息插话**（spec 0081，ADR `docs/decisions/implemented/0023-steer-over-cancel.md`）：
+  在飞轮次不取消，`agent.steer` 把新消息插到最近 step 边界；载荷还在 inbox 没被认领时先
+  `inbox.remove` 撤回、与新消息合并重发；插话 180 秒仍未被消费才兜底取消重发（事件
+  `steer_timeout`）。续轮里 `turn/end` 先不收口，等 `steer_wait` 的续轮结束；外来轮次同样
+  steer、由对方收口。保温轮是例外：真实消息到达直接取消保温轮。
 
 - 一通 IM 会话 ↔ 一个 DSH 会话（`chats.dsh_session`），默认复用。手动「重开会话」
   （解绑后立刻在值守中开新会话）、工作区漂移、会话丢失，或闲置超过 `2 × dsh.warm_min`
@@ -61,7 +71,7 @@ poller 判定命中
   引用原文与正文同等按不可信数据处理，只给媒体标记与 `msg_id`，不自动下载引用媒体。
 - **进度卡**（spec 0061，承接 0052）：飞书 p2p / 群聊；全局默认关（群另有 `progress_card_group`），
   会话三态覆盖。真实 wake 的 followup 起等待期，arm 当前 turn；2 分钟后发 Card 2.0。
-  `tool/call` 看到本会话发信即撤回卡片、面板记 `replied`，没看到才按 turn 结束兜底；连续指令 handoff 同一张卡，`progress.ids` 排除轮询误判。
+  `tool/call` 看到本会话发信即撤回卡片、面板记 `replied`，没看到才按 turn 结束兜底；连续指令 handoff 同一张卡，`progress.ids` 排除轮询误判。有在飞子任务（`subagent`）时本轮 `turn_end` 暂不收口，卡保活显示「已转交 N 个子任务，完成后通知你」，最后一个 `subagent/end` 到达再按原结果收口（spec 0081）。
 - 发送方式由该值班的 `chats[].send_mode` 决定（`draft` / `auto`）；新值班首次加入时从
   `config.send_mode_default` 固化，之后改默认不覆盖它。首轮 / 开场与切档后的第一轮带一行
   声明，以此为准覆盖会话历史里的旧约定；同一会话后续轮次不重复（spec 0045）。插件只声明
@@ -128,7 +138,8 @@ poller 发现新群 / sweep 命中 @
 - `command.enabled` / `command.start_keyword` 控制「本人 @ 自己 + 关键词启动值班」；关键词
   空 = 关闭，启用时设置接口拒绝空值。改词立即生效，存量消息不回溯。`reply_enabled` /
   `reply_text` 控制启动成功后的那句回执；文案空 = 不发。
-- 平台白名单只有 `feishu` / `wecom`；`platforms` 里其他值被忽略，存量钉钉会话保留不拉取。
+- 平台白名单是 `feishu` / `wecom` / `dingtalk` 三个，`config.platforms` 只是启用开关（缺省只开
+  前两个）；启停与存量会话语义见 `docs/architecture/02-data.md §会话状态`。
 - 风险拦截在 skill 铁律里（钱、承诺、外部群由 agent 停下等本人）；插件只持久化用户选择的发送方式，不做正文级闸门，也不恢复起草/审批管道。
 
 ## 日志与排障入口
@@ -138,11 +149,36 @@ poller 发现新群 / sweep 命中 @
 | 轮询在干什么、有没有报错 | `~/.dsh/web.log`（宿主 stdout）+ 面板「体检」页 |
 | 单个接口返回什么 | 面板同源 fetch；没有端口可 curl，也没有 rpc.py |
 | 体检（CLI / 授权 / 通路 / DSH / skill） | 面板「体检」按钮 → `GET /api/doctor`；只查 `config.platforms` 里启用的平台 |
+| 新消息为什么没插话 / 为什么被打断 | `~/.im-standin/logs/turns.jsonl`（事件语义见下） |
+| 跨会话投递发给了谁 | `~/.im-standin/logs/session-link.jsonl` |
 | 面板白屏 / 401 / 宿主没起来 | `docs/implementation/runbooks/troubleshoot.md` |
 
 运行期不写轮询日志文件：`poller.errors` 只在内存里留最近 40 条，重启清零；
 面板与 `poller.errors` 只放归一后的一行结论（网络 / 授权 / 权限 / 字段漂移），
 CLI 脱敏原文写宿主 stdout；正文与凭据不进日志。
+
+`~/.im-standin/logs/turns.jsonl` 是 turn 事件流水（字段白名单见
+`docs/specs/contracts/02-storage.md §turn 事件日志`），排障按事件序列看：
+
+- `open` / `wake`：起轮；`open` 带 `trigger` 记唤醒原因（`join` / `command` / `duty` / `manual`）。
+- `steer`：新消息插进在飞轮次（`count` 条数），不取消当前轮。
+- `merge`：旧载荷还在 inbox 未被认领，撤回后与新消息合并重发。
+- `steer_wait`：本轮 `turn/end(completed)` 时插话还停在 inbox，等 DSH 起续轮再收口
+  （`count` 延迟次数，最多 3 次）。
+- `steer_timeout`：插话 180 秒仍未被消费，兜底撤回 + 取消当轮 + 合并重发。
+- `cancel`：取消在飞轮次；`reason=wake`（外来轮次插不进去时兜底）、`steer_fallback`（插话兜底）、
+  `workspace_changed` / `unwatch` / `forget` / `mode_off` / `blocked` / `session_reset` /
+  `duty_ignore`（值守状态或配置变化时取消）。
+- `subagent` / `subagent_end`：在飞子任务数变化（`count`），进度卡据此保活。
+- `prompt_seen`：载荷被 agent 认领（`wait_ms` / `adopted`）；`turn_end` / `warm_end`：轮次收口
+  （`ok` / `ms` / `reason`；`reason=timeout` 是停滞、`turn_cap` 是总上限、`superseded` 是被新轮取代）。
+- `warm` / `warm_sent`：保温轮开始 / 已送达；`followup`：载荷已交给 DSH；`desk_end`：值守台轮
+  结束；`wake_failed`：起轮失败（`reason`）。
+
+跨会话投递不新增端口或路由：`dsh-plugin/lib/session-link.js` 在宿主全局 `tools` 注册
+`session_list` / `session_send`，投递走 `Agent.steer`（目标空闲时直接起一轮，返回的
+`delivery` 区分 `steer` / `wake`）；审计只记来源 / 目标 / 显示名 / 字符数
+（`~/.im-standin/logs/session-link.jsonl`，见 `docs/specs/contracts/02-storage.md §会话间投递审计`）。
 
 ## 升级
 

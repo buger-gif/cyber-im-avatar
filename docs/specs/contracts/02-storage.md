@@ -166,10 +166,37 @@
 
 ## turn 事件日志
 
-`logs/turns.jsonl`（目录 700、文件 600）：JSON Lines，一个事件一行；字段只有 `ts` / `event` /
-`platform` / `chat_id` / `turn_id` / `owner` / `reason` / `count` / `interrupted` / `first_turn` /
-`wait_ms` / `ms` / `ok` / `adopted`，**不写正文、发送者与聊天名**。超过 512 KiB 轮转为
-`turns.1.jsonl`（只留一份旧的）；写失败只降级。面板 `/api/logs` 的 `events` 读它。
+`logs/turns.jsonl`（目录 700、文件 600）：JSON Lines，一个事件一行；`ts` 与 `event` 每行必有，
+其余字段按事件取用，白名单只有下表这些——表外的键在写端直接丢弃：
+
+| 键 | 类型 | 含义 / 出现的事件 |
+| --- | --- | --- |
+| `ts` | number | 事件时刻（epoch 秒，0.1 秒精度） |
+| `event` | string | 事件名（唤醒 / 打断 / 插话 / 结束等，见 `docs/architecture/03-runtime.md §日志与排障入口`） |
+| `platform` | string | `feishu` / `wecom` / `dingtalk`；值守台轮次为 `desk` |
+| `chat_id` | string | 会话 ID |
+| `turn_id` | string | 本轮 turn ID（插件起轮时生成的随机 UUID；外来轮次为空串） |
+| `owner` | string | 轮次归属：`plugin`（插件起的轮）/ `foreign`（人 / goal / 定时任务在面板里起的轮） |
+| `reason` | string | 取消 / 失败 / 收口原因 |
+| `trigger` | string | 唤醒原因（`open` 事件）；如 `join` / `command` / `duty` / `manual` |
+| `count` | number | 本条事件涉及的条数（起轮载荷 / 合并 / 插话 / 在飞子任务数） |
+| `interrupted` | boolean | 本轮是否走了打断路径 |
+| `first_turn` | boolean | 是否该会话的首轮载荷 |
+| `wait_ms` | number | 载荷从起轮到被 agent 认领的等待（毫秒，`prompt_seen`） |
+| `ms` | number | 本轮耗时（毫秒，`turn_end` / `warm_end`） |
+| `ok` | boolean | 本轮结果（收口事件） |
+| `adopted` | boolean | 载荷是否被 agent 认领（`prompt_seen`） |
+| `state` | string | 保温态（`warm` 事件，值 `warm`） |
+
+**不写正文、发送者与聊天名**。超过 512 KiB 轮转为 `turns.1.jsonl`（只留一份旧的）；
+写失败只降级。面板 `/api/logs` 的 `events` 读它。
+
+## 会话间投递审计
+
+`logs/session-link.jsonl`（目录 700、文件 600）：JSON Lines，每次**成功**投递一行；字段只有
+`at` / `senderSessionId` / `targetSessionId` / `label` / `chars`，**不写正文**。`at` 是 ISO
+时间；`label` 是发送方显示名（可空，去换行、截 40 字）；`chars` 是正文长度。投递失败不记；
+审计写失败不影响投递。**无轮转**（当前每次调用一行，出现积压再补按大小轮转）。
 
 ## 迁移规矩
 

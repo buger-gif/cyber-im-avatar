@@ -235,6 +235,7 @@ dsh plugin --profile web add "git+https://github.com/buger-gif/cyber-im-avatar.g
 - [ ] 索引指向的 commit / 版本已经**真的存在**（git 源要推 commit，npm 源要确认 `npm view` 拿得到）
 - [ ] 装一遍验证：`dsh plugin --profile web add <spec>` → 侧边栏出现「IM 值守」
 - [ ] `CHANGELOG.md` 记了这一版
+- [ ] 发布后同步 `docs/specs/archive/README.md` 对应行的版本 / 发布态：归档 spec 登记的目标版本改成实际发布版本，去掉「待发布 / 未发布」后缀（该表只追加行、不改结论，版本与发布态随发版更新）
 
 ## 九、还没解决的
 

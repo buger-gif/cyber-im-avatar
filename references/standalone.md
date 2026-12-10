@@ -39,7 +39,8 @@ python3 scripts/feishu_listen_cli.py --chat-id oc_xxx --sender ou_yyy --until "$
 ```
 
 退出码：`0`=命中（stdout 单行 JSON）· `3`=超时未命中或 55 分钟缓存续期（重挂即可）·
-`4`=3 小时没有新消息命中（值守结束，**不要重挂、不要开新会话**）· `2`=参数/环境/schema 错误。
+`4`=3 小时没有新消息命中（值守结束，**不要重挂、不要开新会话**）· `2`=参数/环境/schema 错误 ·
+`127`=需要的 CLI 不在 PATH（shell 约定）。
 
 ## 标准闭环
 

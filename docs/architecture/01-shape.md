@@ -90,7 +90,8 @@ token 用 `randomBytes(24)` 在进程启动时生成，经 `webserver/index-inje
 | `lib/poller.js` | 轮询调度、拉取节奏、分类、唤醒判定 | 平台命令拼装 |
 | `lib/im.js` | 平台适配（拉列表 / 拉消息 / 发消息 / 搜索 / 身份） | 调度策略 |
 | `lib/turns.js` | live turn 状态机、append-only prompt、会话权限、取消 | 平台命令行细节、画像内容 |
+| `lib/session-link.js` | 宿主全局注册 `session_list` / `session_send`：同宿主会话互发（来源标 `agent-message`，正文写明不是本人指令）、60 秒 10 条限流、投递审计 | 读取消息正文、替本人对外发言 |
 | `lib/profiles.js` / `workspaces.js` / `sessions.js` | 画像（单聊一份人物档案、群两层）、旧私聊工作本整文件搬迁、DSH 工作区只读适配、会话路径换算 | 轮询 |
 
-依赖方向是单向的：`app → poller → {state, im, turns}`；`turns → profiles/workspaces`。
-反向引用一律不许。
+依赖方向是单向的：`app → poller → {state, im, turns}`；`turns → profiles/workspaces`；
+`index → session-link → 宿主 sessionController`（工具面，不经 `app`）。反向引用一律不许。

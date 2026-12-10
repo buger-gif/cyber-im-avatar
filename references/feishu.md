@@ -155,6 +155,8 @@ lark-cli im +messages-send --chat-id oc_xxx --as user --content \
 
 ## 坑位
 
-1. 监听进程随 agent 会话存活；会话重启要重挂。`--init latest` 以当前最新为水位，不回溯存量。
-2. 退出码 2 且报"连续 5 轮拉取失败"时，先查 `lark-cli auth status`。
+监听 / 重挂 / 退出码相关的坑只适用于独立形态；DSH 壳内没有监听进程，不用重挂。
+
+1. （仅独立形态）监听进程随 agent 会话存活；会话重启要重挂。`--init latest` 以当前最新为水位，不回溯存量。
+2. （仅独立形态）退出码 2 且报"连续 5 轮拉取失败"时，先查 `lark-cli auth status`。
 3. 长文本回复走临时文件：`--text "$(cat /tmp/reply.txt)"`。

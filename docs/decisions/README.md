@@ -59,3 +59,4 @@
 | 0020 | 进度卡按发信撤回，等待期跨指令（spec 0061） | implemented |
 | 0021 | 账号级消息流替代逐会话轮询（spec 0065） | implemented |
 | 0022 | 指令结论回 IM 会话：本人从 IM 下的指令，结论回到那个会话（spec 0072） | implemented |
+| 0023 | 新消息插话优先于取消在飞轮次：steer → 未认领合并重发 → 180 秒兜底（spec 0081；取代 0038「不自动 steer」的结论） | implemented |

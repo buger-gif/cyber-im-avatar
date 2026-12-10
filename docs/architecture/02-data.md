@@ -18,14 +18,19 @@
 ├── digest/               每日关注摘要（一个日期一份，agent 整理、用户可在面板改）
 ├── media/                唤醒时取回的媒体（7 天 / 单会话 200MB 清理）
 ├── states/*.pos          监听水位（skill 形态）
-└── logs/turns.jsonl      turn 事件流水（唤醒 / 打断 / 结束；无正文）
+└── logs/
+    ├── turns.jsonl       turn 事件流水（唤醒 / 打断 / 插话 / 结束；无正文）
+    └── session-link.jsonl 会话间投递审计（来源 / 目标 / 字符数；无正文、无轮转）
 ```
 
 消息正文**只在待回时**落本机：`recent[].content` 不上传、不进日志；处理完/知会/已发只留指针，
 历史正文回平台在线查。学风格只取本人发言并脱敏（`scripts/data_guard.py`）。
 
-`logs/turns.jsonl` 只记事件名、平台 / 会话 ID、turn ID、耗时与原因，**不记正文、发送者与聊天名**；
-512 KiB 轮转为 `turns.1.jsonl`，写失败只降级，不影响值守。它是排障流水，不是消息历史。
+`logs/turns.jsonl` 只记事件名（唤醒 / 打断 / 插话 `steer` / 子任务 `subagent` / 结束）、
+平台 / 会话 ID、turn ID、耗时与原因，**不记正文、发送者与聊天名**；
+512 KiB 轮转为 `turns.1.jsonl`，写失败只降级，不影响值守。`logs/session-link.jsonl` 记每次
+跨会话投递的 `at` / 来源会话 / 目标会话 / 显示名 / 字符数，同样不记正文；无轮转（量级很小）。
+两者都是排障流水，不是消息历史。
 
 ## 一个文件，几层记录
 
