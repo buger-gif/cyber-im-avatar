@@ -197,6 +197,53 @@ test("waiting period arms only its turn, creates at 2 minutes, and refreshes mid
   h.manager.stopAll();
 });
 
+test("in-flight subtasks keep the final card open until the last one ends (spec 0081)", async () => {
+  const { state, chat } = makeState();
+  state.data.config.dsh.progress_card = true;
+  const h = harness(state);
+  const tracker = h.manager.begin({ chat, turnId: "turn-1" });
+  h.manager.arm("feishu", chat.chat_id, "turn-1", 1);
+  h.manager.note("feishu", chat.chat_id, { type: "tool/call", data: { turn: 1, name: "read" } });
+  await h.advance(120000);
+  assert.equal(h.sent.length, 1);
+
+  h.manager.finish("feishu", chat.chat_id, "turn-1", { ok: true }, { pending: 2 });
+  await tick();
+  assert.equal(chat.progress.state, "running", "子任务没结束先不收口");
+  assert.equal(tracker.deferred, true);
+  assert.equal(tracker.finished, false);
+
+  h.manager.release("feishu", chat.chat_id);
+  await tick();
+  assert.equal(chat.progress.state, "done");
+  assert.equal(tracker.deferred, false);
+  assert.equal(tracker.finished, true);
+  h.manager.stopAll();
+});
+
+test("finishing a turn that already replied frees the tracker instead of leaking it (spec 0081)", async () => {
+  const { state, chat } = makeState();
+  state.data.config.dsh.progress_card = true;
+  const h = harness(state);
+  const tracker = h.manager.begin({ chat, turnId: "turn-1" });
+  h.manager.arm("feishu", chat.chat_id, "turn-1", 1);
+  h.manager.note("feishu", chat.chat_id, { type: "tool/call", data: { turn: 1, name: "read" } });
+  await h.advance(120000);
+  assert.equal(h.sent.length, 1);
+
+  // 真实回复已发出，但 tracker 还没走到 sent：finish 应走 sent 分支。
+  chat.recent = [{ msg_id: "om_reply", kind: "out", msg_type: "text",
+    ts_epoch: Math.floor(h.now / 1000), sender_id: "ou_me" }];
+  h.manager.finish("feishu", chat.chat_id, "turn-1", { ok: true });
+  await tick();
+  assert.equal(tracker.finished, true, "发过回复也必须标记完成");
+  assert.deepEqual(h.recalled, ["om_card_1"], "发过回复：收卡不 patch 终态");
+  assert.equal(chat.progress.state, "replied");
+  const next = h.manager.begin({ chat, turnId: "turn-2" });
+  assert.notEqual(next, tracker, "下一轮是新 tracker，不残留");
+  h.manager.stopAll();
+});
+
 test("a matching send recalls the card and freezes all later updates", async () => {
   const { state, chat } = makeState();
   state.data.config.dsh.progress_card = true;

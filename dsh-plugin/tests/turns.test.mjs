@@ -337,6 +337,8 @@ class FakeHost {
     this.auto = auto;
     this.events = [];
     this.listeners = new Set();
+    this.claimListeners = new Set();
+    this.subagentListeners = { start: new Set(), end: new Set() };
     this.followups = [];
     this.created = [];
     this.flushed = 0;
@@ -399,6 +401,15 @@ class FakeHost {
     this.sessions = { flush: async () => { this.flushed += 1; return true; } };
     this.ctx = {
       on: (name, cb) => {
+        if (name === "agent/inbox/claimed") {
+          this.claimListeners.add(cb);
+          return () => this.claimListeners.delete(cb);
+        }
+        if (name === "subagent/start" || name === "subagent/end") {
+          const kind = name.split("/")[1];
+          this.subagentListeners[kind].add(cb);
+          return () => this.subagentListeners[kind].delete(cb);
+        }
         assert.equal(name, "session/event");
         this.listeners.add(cb);
         return () => this.listeners.delete(cb);
@@ -407,6 +418,12 @@ class FakeHost {
   }
   emit(event) {
     for (const cb of this.listeners) cb(this.agent.session, event);
+  }
+  emitClaim(message) {
+    for (const cb of this.claimListeners) cb({ agent: this.agent, message });
+  }
+  emitSubagent(kind, info) {
+    for (const cb of this.subagentListeners[kind]) cb(info);
   }
 }
 
@@ -421,6 +438,15 @@ class FakeIM {
     });
     return this.result;
   }
+}
+
+async function until(fn, ms = 1500) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (fn()) return true;
+    await new Promise((r) => setTimeout(r, 2));
+  }
+  return fn();
 }
 
 function setup(hostOpts, extra = {}) {
@@ -2245,7 +2271,8 @@ test("wake interrupts a running turn through progress handoff", async () => {
 });
 
 test("a running plugin turn takes the new message as a steer instead of an interrupt (spec 0081)", async () => {
-  const { chat, host, turns } = setup({ auto: false, steer: true });
+  const { dir, chat, host, turns } = setup({ auto: false, steer: true });
+  turns.turnLog = new TurnLog(dir, { logger: { warn() {} } });
   await turns.wake(chat, { batch: [{
     msg_id: "m1", sender_id: "ou_other", sender_name: "客户",
     content: "先做的活", ts: "t1", ts_epoch: 110, kind: "dm", state: "new",
@@ -2270,11 +2297,15 @@ test("a running plugin turn takes the new message as a steer instead of an inter
   host.emit({ type: "turn/end", data: { turn: 1, reason: { kind: "completed" } } });
   await new Promise((r) => setTimeout(r, 5));
   assert.equal(turns.active.size, 0);
+  const events = turns.turnLog.recent(30).reverse();
+  assert.ok(events.some((e) => e.event === "steer" && e.owner === "plugin"), "记一条 steer");
+  assert.equal(events.some((e) => e.event === "cancel"), false, "插话路径不打断");
   turns.stopAll();
 });
 
 test("a wake that lands before the payload was claimed is merged and resent once (spec 0081)", async () => {
-  const { chat, host, turns } = setup({ auto: false, removeResult: true });
+  const { dir, chat, host, turns } = setup({ auto: false, removeResult: true });
+  turns.turnLog = new TurnLog(dir, { logger: { warn() {} } });
   await turns.wake(chat, { batch: [{
     msg_id: "m1", sender_id: "ou_other", sender_name: "客户",
     content: "第一条", ts: "t1", ts_epoch: 110, kind: "dm", state: "new",
@@ -2291,11 +2322,14 @@ test("a wake that lands before the payload was claimed is merged and resent once
   const text = host.followups[1].content[0].text;
   assert.match(text, /第一条/);
   assert.match(text, /第二条/);
+  const merged = turns.turnLog.recent(30).reverse();
+  assert.ok(merged.some((e) => e.event === "merge" && e.count === 2), "记一条 merge");
   turns.stopAll();
 });
 
 test("a steer the turn never claims is interrupted and resent after the timeout (spec 0081)", async () => {
-  const { chat, host, turns } = setup({ auto: false, steer: true }, { steerTimeoutMs: 30 });
+  const { dir, chat, host, turns } = setup({ auto: false, steer: true }, { steerTimeoutMs: 30 });
+  turns.turnLog = new TurnLog(dir, { logger: { warn() {} } });
   await turns.wake(chat, { batch: [{
     msg_id: "m1", sender_id: "ou_other", sender_name: "客户",
     content: "先做的活", ts: "t1", ts_epoch: 110, kind: "dm", state: "new",
@@ -2312,6 +2346,106 @@ test("a steer the turn never claims is interrupted and resent after the timeout 
   assert.equal(host.cancelCalls.length >= 1, true, "3 分钟没被消费就插件主动打断");
   assert.equal(host.followups.length, 2, "插话合成一轮重新发出");
   assert.match(host.followups[1].content[0].text, /群里新问题/);
+  const events = turns.turnLog.recent(40).reverse();
+  assert.ok(events.some((e) => e.event === "steer_timeout" && e.owner === "plugin"), "记一条 steer_timeout");
+  assert.ok(events.some((e) => e.event === "cancel" && e.reason === "steer_fallback"), "兜底打断要可审计");
+  turns.stopAll();
+});
+
+test("a real message cancels a warm turn instead of steering into it (spec 0081)", async () => {
+  const { dir, chat, host, turns } = setup({ auto: false });
+  turns.turnLog = new TurnLog(dir, { logger: { warn() {} } });
+  await turns.wake(chat);
+  host.emit({ type: "turn/start", data: { turn: 1 } });
+  host.emit({ type: "user/message", data: { id: host.followups[0].id } });
+  host.emit({ type: "turn/end", data: { turn: 1, reason: { kind: "completed" } } });
+  await until(() => turns.active.size === 0 && chat.prompt_session === "session-1");
+  assert.equal(turns.active.size, 0);
+  assert.equal(chat.prompt_session, "session-1");
+
+  const warmed = await turns.warm(chat);
+  assert.equal(warmed.started, true);
+  assert.equal(host.followups.length, 2, "保温轮已发");
+
+  const r = await turns.wake(chat, { batch: [{
+    msg_id: "m-real", sender_id: "ou_other", sender_name: "客户",
+    content: "真实的活", ts: "t9", ts_epoch: 900, kind: "dm", state: "new",
+  }] });
+  assert.equal(r.started, true);
+  assert.equal(host.followups.length, 3, "保温轮让位，真实消息另起一轮");
+  assert.equal(host.steers.length, 0, "真实消息不能插进保温轮");
+  assert.match(host.followups[2].content[0].text, /真实的活/);
+  const events = turns.turnLog.recent(40).reverse();
+  assert.ok(events.some((e) => e.event === "merge"), "旧保温载荷按撤回重发记账");
+  turns.stopAll();
+});
+
+test("a foreign steer the target never claims is resent after the timeout (spec 0081)", async (t) => {
+  const { dir, chat, host, turns } = setup({ steer: true }, { steerTimeoutMs: 600 });
+  turns.turnLog = new TurnLog(dir, { logger: { warn() {} } });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  host.agent.status = "running"; // 别人的轮次在跑：插件只插话，不起轮
+  const r = await turns.wake(chat, { batch: [{
+    msg_id: "m-f1", sender_id: "ou_other", sender_name: "客户",
+    content: "插话内容", ts: "t5", ts_epoch: 500, kind: "dm", state: "new",
+  }] });
+  assert.equal(r.steered, true);
+  assert.equal(host.steers.length, 1);
+  assert.equal(host.followups.length, 0);
+
+  // 目标随后空闲：DSH 不会为停在 inbox 的插话起续轮，插件必须自己重发。
+  host.agent.status = "idle";
+  t.mock.timers.tick(650);
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(host.agent.inbox.nextTurn, [], "过期插话已撤回");
+  assert.equal(host.followups.length, 1, "空闲目标也要重发，不能永远停在 inbox");
+  assert.match(host.followups[0].content[0].text, /插话内容/);
+  const events = turns.turnLog.recent(40).reverse();
+  assert.ok(events.some((e) => e.event === "steer_timeout" && e.owner === "foreign"));
+  turns.stopAll();
+});
+
+test("claiming a steer resets the fallback timer so a long step is not interrupted (spec 0081)", async (t) => {
+  const { chat, host, turns } = setup({ steer: true }, { steerTimeoutMs: 600 });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  host.agent.status = "running";
+  await turns.wake(chat, { batch: [{
+    msg_id: "m-f2", sender_id: "ou_other", sender_name: "客户",
+    content: "长单步里的插话", ts: "t6", ts_epoch: 600, kind: "dm", state: "new",
+  }] });
+  assert.equal(host.steers.length, 1);
+  t.mock.timers.tick(300);
+  host.agent.status = "idle"; // 兜底打断后目标已空闲，重发走起轮
+  host.emitClaim(host.steers[0]); // 插话被 agent 认领：计时重置
+  t.mock.timers.tick(400); // 距认领 400ms < 600ms
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(host.followups.length, 0, "认领后不应兜底打断");
+  t.mock.timers.tick(300); // 距认领 700ms > 600ms
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(host.followups.length, 1, "一直不完成才兜底重发");
+  turns.stopAll();
+});
+
+test("subagent start/end pairs around one chat, and stale runs are cleaned after rebind (spec 0081)", async () => {
+  const { chat, host, turns } = setup({ auto: false });
+  await turns.wake(chat);
+  host.emit({ type: "turn/start", data: { turn: 1 } });
+  host.emit({ type: "user/message", data: { id: host.followups[0].id } });
+  host.emit({ type: "turn/end", data: { turn: 1, reason: { kind: "completed" } } });
+  await until(() => turns.active.size === 0);
+  assert.equal(chat.dsh_session, "session-1");
+
+  host.emitSubagent("start", { runId: "run-1", parentSessionId: "session-1" });
+  host.emitSubagent("start", { runId: "run-2", parentSessionId: "session-1" });
+  assert.equal(turns.pendingSubtasks(chat), 2);
+  host.emitSubagent("end", { runId: "run-1", parentSessionId: "session-1" });
+  assert.equal(turns.pendingSubtasks(chat), 1);
+  // 会话被重绑到新 session 后，旧 run 的 end 只带旧 parentSessionId：也必须清干净。
+  chat.dsh_session = "session-new";
+  host.emitSubagent("end", { runId: "run-2", parentSessionId: "session-1" });
+  assert.equal(turns.pendingSubtasks(chat), 0, "按 runId 归属清理，不留永久保活");
   turns.stopAll();
 });
 

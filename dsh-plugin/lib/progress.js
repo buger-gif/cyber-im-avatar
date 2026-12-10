@@ -791,17 +791,24 @@ export class ProgressTracker {
     if (this.finished || this.stopped) return;
     this.deferred = false;
     this.deferredResult = null;
+    if (this.createTimer) this.clearTimer(this.createTimer);
+    if (this.patchTimer) this.clearTimer(this.patchTimer);
+    this.createTimer = null;
+    this.patchTimer = null;
     const out = this.recentOutbound();
-    if (out) { this.sent(out); return; }
+    if (out) {
+      // 已经有真实回复发出：卡片不再收口，但必须标记完成，否则 Cards.active 会残留到下一轮。
+      this.sent(out);
+      this.finished = true;
+      this.endedAt = nowMs(this.now);
+      this.finalPhase = "done";
+      return;
+    }
     this.finished = true;
     this.endedAt = nowMs(this.now);
     if (result?.ok === true) this.finalPhase = "done";
     else if (String(result?.reason || "") === "cancelled") this.finalPhase = "cancelled";
     else this.finalPhase = "failed";
-    if (this.createTimer) this.clearTimer(this.createTimer);
-    if (this.patchTimer) this.clearTimer(this.patchTimer);
-    this.createTimer = null;
-    this.patchTimer = null;
     if (!this.msgId) return; // 建卡在飞：落地后按 finished 补终态
     this.saveProgress({
       turn_id: this.turnId,

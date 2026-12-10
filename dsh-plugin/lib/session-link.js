@@ -32,10 +32,13 @@ function audit(record) {
   try {
     const dir = join(process.env.IM_STANDIN_DIR || join(homedir(), ".im-standin"), "logs");
     mkdirSync(dir, { recursive: true, mode: 0o700 });
+    // label 可能是人名：截断去换行；审计文件与 turns.jsonl 一致用 0600。
+    const label = record?.label ? String(record.label).replace(/[\r\n]+/g, " ").slice(0, 40) : null;
     appendFileSync(join(dir, "session-link.jsonl"), JSON.stringify({
       at: new Date().toISOString(),
       ...record,
-    }) + "\n");
+      label,
+    }) + "\n", { mode: 0o600 });
   } catch {
     /* 审计失败不影响投递 */
   }
@@ -43,7 +46,13 @@ function audit(record) {
 
 function rateLimited(senderId) {
   const now = Date.now();
-  const recent = (rate.get(senderId) || []).filter((t) => now - t < RATE_WINDOW_MS);
+  // 窗口过期的发送者顺手清掉，不让 rate 表常驻增长。
+  for (const [id, hits] of rate) {
+    const fresh = (Array.isArray(hits) ? hits : []).filter((t) => now - t < RATE_WINDOW_MS);
+    if (fresh.length) rate.set(id, fresh);
+    else rate.delete(id);
+  }
+  const recent = rate.get(senderId) || [];
   if (recent.length >= RATE_MAX) {
     rate.set(senderId, recent);
     return true;
@@ -226,7 +235,8 @@ export const SESSION_SEND_TOOL = {
         return "没发：" + ((value && (value.detail || value.reason)) || "未知原因");
       }
       return "已投递到 " + (value.target?.sessionId || "目标会话") +
-        "（下一步前插入），消息 id " + (value.messageId || "?");
+        (value.delivery === "wake" ? "（已起新轮次）" : "（下一步前插入）") +
+        "，消息 id " + (value.messageId || "?");
     },
   },
   async execute(args, exec) {
@@ -257,6 +267,8 @@ export const SESSION_SEND_TOOL = {
         content: [{ type: "text", text: formatText({ id: senderId }, args.label, text) }],
         source: { kind: "agent-message", form: "relay", senderSessionId: senderId },
       };
+      // 先看目标状态再投递：跳过这步会让“空闲时直接起一轮”也报成“下一步前插入”。
+      const wasRunning = target.status === "running";
       target.steer(message);
       audit({
         senderSessionId: senderId,
@@ -268,12 +280,13 @@ export const SESSION_SEND_TOOL = {
         ok: true,
         accepted: true,
         messageId: message.id,
-        delivery: "steer",
-        target: { sessionId: args.sessionId, status: target.status },
+        delivery: wasRunning ? "steer" : "wake",
+        target: { sessionId: args.sessionId, status: wasRunning ? "running" : "idle" },
       };
     } catch (e) {
       console.warn(LOG, "session_send failed:", e && e.message);
-      return { ok: false, reason: "rejected", detail: String(e?.message || e).slice(0, 160) };
+      // 只回稳定原因，不把宿主内部错误文本 / code 透给调用方。
+      return { ok: false, reason: resolveReason(e) };
     }
   },
 };

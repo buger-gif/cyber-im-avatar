@@ -143,7 +143,12 @@ export class Turns {
     this.compactionWatcher = null;
     // 在飞子 agent（spec 0081）：按父会话映射到值守会话，只用于进度卡保活，不落盘。
     this.subagentRuns = new Map();
+    // runId → { platform, chatId }：会话被删/重绑后仍能按 runId 清掉残留保活计数。
+    this.subagentOwners = new Map();
     this.subagentStop = null;
+    // 别人的轮次插话兜底计时：agent.id → { ids, arm }（spec 0081）。
+    this.foreignSteerTimers = new Map();
+    this.steerClaimStop = null;
     // 进程重启：上一进程留下的 running 进度卡补一次“已暂停”。
     Promise.resolve().then(() => this.progressCards.sweep()).catch((e) => {
       this.logger.warn?.(`[im-standin] progress sweep: ${e?.message || e}`);
@@ -170,6 +175,7 @@ export class Turns {
     this.ctx = rootCtx || hostCtx;
     this.watchCompaction(this.ctx);
     this.watchSubagents(this.ctx);
+    this.watchSteerClaims(this.ctx);
   }
 
   /**
@@ -511,6 +517,9 @@ export class Turns {
     // 插件自己起的轮次有句柄；人 / goal / 定时任务起的轮次在 _wake() 里按 agent.status 补插话。
     const old = this.active.get(key);
     if (old) {
+      // 保温轮不是真实工作：真实消息到了直接取消保温轮、开真实轮（spec 0081）。
+      // 保温轮的载荷已被消费过，插话进去不会走真实轮的记账/进度卡，绕开。
+      if (old.warm) return this._rewake(chat, old, { batch });
       const steered = await this.steer(old, chat, { batch });
       if (steered.ok) return steered;
       if (steered.withdraw) return this._rewake(chat, old, { batch });
@@ -565,11 +574,19 @@ export class Turns {
     const out = [];
     for (const m of [...(oldMessages || []), ...this.wakeMessages(current, batch)]) {
       const id = String(m?.msg_id || "");
-      if (!id || seen.has(id) || !String(m?.content || "").trim()) continue;
+      if (!id || seen.has(id) || !this.hasBody(m)) continue;
       seen.add(id);
       out.push(m);
     }
     return out.sort((a, b) => (Number(a.ts_epoch) || 0) - (Number(b.ts_epoch) || 0));
+  }
+
+  /** 有正文或附件才算有效消息：纯媒体消息正文为空，不能因此被合并/唤醒丢掉。 */
+  hasBody(m) {
+    if (String(m?.content || "").trim()) return true;
+    if (Array.isArray(m?.media_paths) && m.media_paths.length) return true;
+    if (Array.isArray(m?.files) && m.files.length) return true;
+    return false;
   }
 
   /**
@@ -599,7 +616,8 @@ export class Turns {
         sid: old.sid || agent.session?.id || "", steer: true,
       });
       if (!payload?.message) return { ok: false };
-      if (agent.steer(payload.message) === false) return { ok: false, reason: "steer_rejected" };
+      // 宿主 steer() 返回 void（排队失败会在 agent 侧抛/记错误），这里不再判断返回值。
+      agent.steer(payload.message);
     } catch (e) {
       this.logger.warn?.(`[im-standin] steer ${chatKey(chat.platform, chat.chat_id)}: ${e?.message || e}`);
       return { ok: false, reason: "steer_failed" };
@@ -611,8 +629,6 @@ export class Turns {
     old.steerMsgs = Array.isArray(old.steerMsgs) ? old.steerMsgs : [];
     if (payload.message?.id) old.steers.push(String(payload.message.id));
     for (const m of messages) old.steerMsgs.push(m);
-    if (old.steers.length > 8) old.steers = old.steers.slice(-8);
-    if (old.steerMsgs.length > 8) old.steerMsgs = old.steerMsgs.slice(-8);
     old.steeredAt = nowSec();
     this._armSteerTimer(old, current);
     this.logTurn("steer", current, { turn_id: old.turnId, owner: "plugin", count: messages.length });
@@ -666,6 +682,9 @@ export class Turns {
     this.logTurn("steer_timeout", current, {
       turn_id: handle.turnId, owner: "plugin", count: steered.length,
     });
+    this.logTurn("cancel", current, {
+      turn_id: handle.turnId, owner: "plugin", reason: "steer_fallback",
+    });
     for (const id of [...(handle.steers || [])]) {
       try { handle.agent?.inbox?.remove?.(id); } catch { /* 已 claim 就算了 */ }
     }
@@ -674,9 +693,11 @@ export class Turns {
     if (typeof handle.cancel === "function") handle.cancel();
     else this.cancelHandle(handle);
     try { await handle.done; } catch { /* 旧轮已经收尾 */ }
+    // 等 agent 真正空闲再重发，避免新载荷又被判成“在飞轮次”而插回收尾中的旧轮。
+    try { await handle.agent?.whenIdle?.(); } catch { /* 旧轮已经收尾 */ }
     this.progressCards.finish(current.platform, current.chat_id, handle.turnId, {
       ok: false, reason: "cancelled",
-    });
+    }, { pending: this.pendingSubtasks(current) });
     const starting = this.starting.get(key);
     if (starting) {
       try { await starting; } catch { /* 上一次启动失败也继续 */ }
@@ -685,28 +706,78 @@ export class Turns {
     return this._trackStart(key, current, run);
   }
 
-  /** 别人的轮次插话同样兜底：3 分钟还停在 running 的轮里就打断重发（spec 0081）。 */
+  /** 别人的轮次插话同样兜底：180 秒还停在 inbox 就插件打断重发（spec 0081）。 */
   _watchForeignSteer(chat, agent, messageId, messages) {
     if (!messageId || !Array.isArray(messages) || !messages.length) return;
-    const timer = setTimeout(() => {
+    const agentId = String(agent?.id || agent?.session?.id || "");
+    const desc = { ids: [String(messageId)], timer: null, arm: null };
+    const fire = async () => {
       try {
-        if (!this.hasParkedSteer(agent, { steers: [String(messageId)] })) return;
-        if (agent.status !== "running") return; // 已排队等下一轮：DSH 自己会起
         const current = this.state.getChat(chat.platform, chat.chat_id) || chat;
+        if (!this.hasParkedSteer(agent, { steers: desc.ids })) {
+          this.foreignSteerTimers.delete(agentId);
+          return;
+        }
         this.logTurn("steer_timeout", current, {
           turn_id: "", owner: "foreign", count: messages.length,
         });
-        try { agent.inbox?.remove?.(String(messageId)); } catch { /* claimed */ }
-        try { agent.cancel({ kind: "user" }, { keepInbox: true }); } catch { /* best effort */ }
+        for (const id of desc.ids) {
+          try { agent.inbox?.remove?.(id); } catch { /* claimed */ }
+        }
+        this.foreignSteerTimers.delete(agentId);
         const batch = [...messages, ...this.state.pendingMessages(current)];
+        // 目标在跑：打断后合成重发。目标已空闲：DSH 不会为插话起续轮，同样合成重发，
+        // 别让这条消息永远停在 inbox 里等下一次真实唤醒。
+        if (agent.status === "running") {
+          try { agent.cancel({ kind: "user" }, { keepInbox: true }); } catch { /* best effort */ }
+          this.logTurn("cancel", current, { turn_id: "", owner: "foreign", reason: "steer_fallback" });
+        }
+        // 取消是异步生效的：等 agent 真正空闲再重发，否则新载荷会被当成插话塞回旧轮（spec 0081）。
+        try { await agent?.whenIdle?.(); } catch { /* 旧轮已经收尾 */ }
         this._trackStart(chatKey(current.platform, current.chat_id), current,
           this._wake(current, { interrupted: true, batch, hadActive: false }))
-          .catch((e) => this.logger.warn?.(`[im-standin] steer fallback: ${e?.message || e}`));
+          .catch((e) => this.logger.warn?.(`[im-standin] foreign steer fallback: ${e?.message || e}`));
       } catch (e) {
         this.logger.warn?.(`[im-standin] steer watch: ${e?.message || e}`);
       }
-    }, this.steerTimeoutMs);
-    timer?.unref?.();
+    };
+    desc.arm = () => {
+      if (desc.timer) clearTimeout(desc.timer);
+      desc.timer = setTimeout(fire, this.steerTimeoutMs);
+      desc.timer?.unref?.();
+    };
+    const prev = this.foreignSteerTimers.get(agentId);
+    if (prev?.timer) clearTimeout(prev.timer);
+    this.foreignSteerTimers.set(agentId, desc);
+    desc.arm();
+  }
+
+  /**
+   * 插话被 agent 认领 = 已经走到 step 边界；重置 180 秒兜底计时，
+   * 避免长单步（长 bash、等子任务）被误判成“没人消费”而打断（spec 0081）。
+   */
+  watchSteerClaims(ctx) {
+    if (this.steerClaimStop || !ctx?.on) return;
+    try {
+      const off = ctx.on("agent/inbox/claimed", (payload) => {
+        try {
+          const id = String(payload?.message?.id || payload?.messageId || payload?.id || "");
+          if (!id) return;
+          for (const handle of this.active.values()) {
+            if (!(handle.steers || []).includes(id)) continue;
+            const current = this.state.getChat(handle.platform, handle.chatId);
+            if (current) this._armSteerTimer(handle, current);
+            return;
+          }
+          for (const desc of this.foreignSteerTimers.values()) {
+            if (desc?.ids?.includes(id)) desc.arm?.();
+          }
+        } catch { /* 事件里尽力而为 */ }
+      });
+      this.steerClaimStop = () => { try { off?.(); } catch { /* already gone */ } };
+    } catch (e) {
+      this.logger.warn?.(`[im-standin] steer claim listener: ${e?.message || e}`);
+    }
   }
 
   /** 刚插进去的消息是否还停在 inbox（DSH 会为它起续轮，spec 0081）。 */
@@ -735,7 +806,8 @@ export class Turns {
     try {
       const sid = agent.session?.id || agent.session?.sessionId || "";
       const payload = await this.payload(current, agent, messages, { sid, steer: true });
-      if (!payload?.message || agent.steer(payload.message) === false) return null;
+      if (!payload?.message) return null;
+      agent.steer(payload.message);
       this.state.markDelivered(current, messages.map((m) => m.msg_id));
       payload.sent?.();
       this.logTurn("steer", current, { turn_id: "", owner: "foreign", count: messages.length });
@@ -843,22 +915,39 @@ export class Turns {
   }
 
   onSubagentStart(info) {
+    const runId = info?.runId ? String(info.runId) : "";
     const chat = this.chatBySession(info?.parentSessionId);
     if (!chat) return;
     const key = chatKey(chat.platform, chat.chat_id);
+    // 记下归属：会话之后被删除/重绑时，onSubagentEnd 仍能按 runId 清干净。
+    if (runId) this.subagentOwners.set(runId, { platform: chat.platform, chatId: chat.chat_id });
     const set = this.subagentRuns.get(key) || new Set();
-    if (info?.runId) set.add(String(info.runId));
+    if (runId) set.add(runId);
     this.subagentRuns.set(key, set);
     this.logTurn("subagent", chat, { turn_id: "", count: set.size });
   }
 
   onSubagentEnd(info) {
-    const chat = this.chatBySession(info?.parentSessionId);
-    if (!chat) return;
+    const runId = info?.runId ? String(info.runId) : "";
+    const owner = (runId && this.subagentOwners.get(runId)) || null;
+    if (runId) this.subagentOwners.delete(runId);
+    const chat = this.chatBySession(info?.parentSessionId) ||
+      (owner ? this.state.getChat(owner.platform, owner.chatId) : null);
+    if (!chat) {
+      // 会话已删/重绑：按 runId 从所有集合里清掉，别让保活计数永久残留（spec 0081）。
+      if (runId) {
+        for (const [key, set] of this.subagentRuns) {
+          set.delete(runId);
+          if (!set.size) this.subagentRuns.delete(key);
+        }
+      }
+      if (owner) this.progressCards.release(owner.platform, owner.chatId);
+      return;
+    }
     const key = chatKey(chat.platform, chat.chat_id);
     const set = this.subagentRuns.get(key);
     if (!set) return;
-    if (info?.runId) set.delete(String(info.runId));
+    if (runId) set.delete(runId);
     if (!set.size) this.subagentRuns.delete(key);
     this.logTurn("subagent_end", chat, { turn_id: "", count: set.size });
     // 最后一个子任务结束：把被保活的进度卡按本轮结果收口。
@@ -1039,7 +1128,7 @@ export class Turns {
     const out = [];
     const add = (m) => {
       const id = String(m?.msg_id || "");
-      if (!id || seen.has(id) || !String(m?.content || "").trim()) return;
+      if (!id || seen.has(id) || !this.hasBody(m)) return;
       seen.add(id);
       out.push(m);
     };
@@ -1578,7 +1667,9 @@ export class Turns {
           handle.lastAt = nowSec();
           // 跑完立刻补拉一次：把 agent 自己发出的消息收回来，pending 才能闭合。
           setTimeout(() => {
-            this.poller?.pollChat(chat.platform, chat.chat_id, { force: true })
+            const poll = this.poller?.pollChat;
+            if (typeof poll !== "function") return;
+            Promise.resolve(poll.call(this.poller, chat.platform, chat.chat_id, { force: true }))
               .catch((e) => this.logger.warn?.(`[im-standin] post-turn poll: ${e?.message || e}`));
           }, 1500).unref?.();
         } else {
@@ -1768,6 +1859,13 @@ export class Turns {
 
   cancelHandle(handle) {
     if (!handle) return;
+    // 还停在 inbox 的插话一并撤回，别让它们在旧轮取消后又被续轮消费（spec 0081）。
+    for (const id of [...(handle.steers || [])]) {
+      try { handle.agent?.inbox?.remove?.(id); } catch { /* already consumed */ }
+    }
+    handle.steers = [];
+    handle.steerMsgs = [];
+    this._clearSteerTimer(handle);
     if (handle.promptId && handle.agent?.inbox?.remove) {
       try { handle.agent.inbox.remove(handle.promptId); } catch { /* already consumed */ }
     }

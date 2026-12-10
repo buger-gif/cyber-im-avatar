@@ -32,13 +32,13 @@ const hasPath = (line) => /(^|[\s（])\/[^\s）]+/.test(line) || line.includes("
 
 /** 预算按当前实测取整并留约 10% 余量；涨预算要改这里，评审看得见。 */
 const BUDGET = {
-  "open-command": { lines: 19, chars: 850 },
-  "open-manual": { lines: 19, chars: 780 },
-  "open-probe-failed": { lines: 18, chars: 760 },
-  "wake-first": { lines: 17, chars: 710 },
+  "open-command": { lines: 19, chars: 870 },
+  "open-manual": { lines: 19, chars: 790 },
+  "open-probe-failed": { lines: 18, chars: 770 },
+  "wake-first": { lines: 17, chars: 720 },
   "wake-steady": { lines: 2, chars: 200 },
   "wake-steer": { lines: 3, chars: 160 },
-  "wake-gap": { lines: 16, chars: 600 },
+  "wake-gap": { lines: 16, chars: 620 },
   warm: { lines: 15, chars: 820 },
   desk: { lines: 34, chars: 1800 },
 };
