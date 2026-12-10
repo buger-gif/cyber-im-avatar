@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 
 import { installReasoningGuard } from "./guard.js";
 import { requestAuthorized } from "./panel-auth.js";
+import { registerSessionLink, setSessionLinkController } from "./session-link.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PREFIX = "/plugins/im-standin";
@@ -249,6 +250,7 @@ function wireHost() {
     turns.setHost({ sessionController, sessions, attachments, llm, permissionPresets }, rootCtx);
   }
   if (app && registry) turns.setRegistry(registry);
+  setSessionLinkController(sessionController);
 }
 
 function shutdown() {
@@ -273,6 +275,7 @@ function shutdown() {
   permissionPresets = null;
   connection = null;
   rootCtx = null;
+  setSessionLinkController(null);
 }
 
 // ---- 请求校验 -------------------------------------------------------------
@@ -452,6 +455,7 @@ function mount(ctx) {
     ctx.inject(["tools"], (toolCtx) => {
       try {
         toolCtx.effect(() => toolCtx.tools.register(WATCH_TOOL));
+        toolCtx.effect(() => registerSessionLink(toolCtx.tools));
       } catch (e) {
         console.warn(LOG, "tool registration failed:", e && e.message);
       }
