@@ -20,6 +20,9 @@
   与 `SKILL.md §承诺边界`、面板文案一致。
 - **文档与契约同步**：turn 事件字段表、会话间投递审计、ADR 0023、架构插话流程与日志事件
   语义、归档勘误、用户文档硬停 / 退出码 / 截图口径对齐；版本号不变。
+- **工具结果渲染修正**：`im_watch` / `session_list` / `session_send` 的 `output.render` 原先返回
+  字符串，DSH 要求 `ContentBlock[]`，调用时报 `content.some is not a function`（`im_watch` 自
+  0.32.0 引入起受影响）；改为返回文本块，三个工具的结果能正常回到模型。
 
 ### 跨会话消息（同宿主）
 

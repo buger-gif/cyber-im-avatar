@@ -135,15 +135,20 @@ export const SESSION_LIST_TOOL = {
       },
       required: ["ok"],
     },
+    // DSH 的 ToolOutputDefinition.render 必须返回 ContentBlock[]（不是字符串）。
     render(_args, value) {
+      let text;
       if (!value || !value.ok) {
-        return "没查到：" + ((value && (value.detail || value.reason)) || "未知原因");
+        text = "没查到：" + ((value && (value.detail || value.reason)) || "未知原因");
+      } else if (!value.sessions || value.sessions.length === 0) {
+        text = "没有匹配的会话。";
+      } else {
+        text = value.sessions.map((s) => {
+          const when = s.updatedAt ? new Date(s.updatedAt).toLocaleString() : "?";
+          return `${s.sessionId}  ${s.running ? "运行中" : "空闲"}  ${s.cwd || "?"}  ${when}`;
+        }).join("\n");
       }
-      if (!value.sessions || value.sessions.length === 0) return "没有匹配的会话。";
-      return value.sessions.map((s) => {
-        const when = s.updatedAt ? new Date(s.updatedAt).toLocaleString() : "?";
-        return `${s.sessionId}  ${s.running ? "运行中" : "空闲"}  ${s.cwd || "?"}  ${when}`;
-      }).join("\n");
+      return [{ type: "text", text }];
     },
   },
   async execute(args, exec) {
@@ -230,13 +235,14 @@ export const SESSION_SEND_TOOL = {
       },
       required: ["ok"],
     },
+    // DSH 的 ToolOutputDefinition.render 必须返回 ContentBlock[]（不是字符串）。
     render(_args, value) {
-      if (!value || !value.ok) {
-        return "没发：" + ((value && (value.detail || value.reason)) || "未知原因");
-      }
-      return "已投递到 " + (value.target?.sessionId || "目标会话") +
-        (value.delivery === "wake" ? "（已起新轮次）" : "（下一步前插入）") +
-        "，消息 id " + (value.messageId || "?");
+      const text = (!value || !value.ok)
+        ? "没发：" + ((value && (value.detail || value.reason)) || "未知原因")
+        : "已投递到 " + (value.target?.sessionId || "目标会话") +
+          (value.delivery === "wake" ? "（已起新轮次）" : "（下一步前插入）") +
+          "，消息 id " + (value.messageId || "?");
+      return [{ type: "text", text }];
     },
   },
   async execute(args, exec) {
