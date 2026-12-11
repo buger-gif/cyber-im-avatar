@@ -5,40 +5,33 @@
 
 ## 更新时间
 
-2026-12-11 — 0084（SKILL 分层与口径治理）已实施：`SKILL.md` 393→167 行，细则拆到
-`references/` 六份并加索引；删独立形态（`standalone.md` 与 skill 包脚本安装），统一投递边界 /
-自 @ 例外 / 读 vs 执行 / 术语；565 + 205 绿、quick gate 通过。同日 0083（跨工作区任务会话）
-已实现、未发版：`workspace_list` / `workspace_open`
-让值守会话在目标工作区开任务会话，IM 用 `【跨工作区待确认】` 自 @ 确认，poller 排除该标记；
-565 + 205 绿、`bash scripts/gate.sh --quick` 全绿，真机挂账。0081（插话不打断与子任务委派）、
-0082（跨会话消息）均实现未发版，当日审查整改补齐 turn 事件字段与会话间投递审计契约、ADR 0023
-与用户文档口径；2026-12-11 又修了三个 agent 工具 `output.render` 返回 ContentBlock[] 的契约
-bug，重启后复测 wake 路径通过，详见当日 log。同日晚补 0085（任务会话回报兜底）：任务会话
-`turn/end` 或建会话 2 小时仍没 `session_send` 回报时，插件给值守会话发一条自动提醒；576 + 205
-绿、quick gate 通过，真机挂账。同日又改 0086（跨会话消息口径去矛盾）：固定标注不再写
-「不是本人指令」，与正常的本人转达对齐。2026-12-11 已把 0083–0086 一起收进 **1.0.0**（第一个
-正式版，接口 / state / 配置进入稳定承诺）：npm latest 1.0.0、tag `v1.0.0`、市场索引与介绍
-同批更新；publish run 48731629311（2m54s）success。
+2026-12-11 — 1.0.1 复审修正：对 1.0.0 的插件与 skill 做交叉复审，收紧硬门例外粒度（必须
+「本人当轮就这件事」明确要求）、跨区简报不再替本人背书、`session_send` 来源行防伪并恢复发送方
+纪律；`SKILL.md` 删「自动学习风格 / 故障自愈」，`references/memory.md` 删旧 persona 学习区；
+根 README / 插件 README / 架构 01/02 把 Skill 标为旧版并对齐跨工作区口径；归档发布态、市场
+介绍与 `CHANGELOG` 收口到 1.0.1。插件 576 绿、skill 205 绿、quick gate 通过、全量 gate 通过。
+1.0.0（0083–0086）已于同日发布：npm latest 1.0.0、tag `v1.0.0`、publish run 48731629311 成功。
 
 ## 最近批次
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-11 | 1.0.1 复审修正：硬门例外收紧到「本人当轮就这件事」；`workspace_open` 简报去掉「本人已同意」；`session_send` 显示名去换行、恢复发送方纪律；SKILL 描述与 memory 删旧学习区；旧形态 / 跨区 / 发布态文档对齐；576 + 205 绿、full gate 通过 | `dsh-plugin/lib/{prompt,workspace-tool,session-link}.js`、`dsh-plugin/tests/{prompt-rules,workspace-tool,session-link,turns}.test.mjs`、`SKILL.md`、`references/{memory,shell}.md`、`README.md`、`dsh-plugin/README.md`、`docs/architecture/{01-shape,02-data}.md`、`docs/AGENTS.md`、`CHANGELOG.md` |
 | 2026-12-11 | 1.0.0 发布（0083–0086）：跨工作区任务会话 / 回报兜底 / SKILL 分层 / 跨会话口径一起进正式版，接口与 state 进入稳定承诺；npm latest 1.0.0、tag `v1.0.0`、市场索引与介绍同批更新；publish run [48731629311](https://github.com/buger-gif/cyber-im-avatar/actions/runs/48731629311) 成功（2m54s） | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`dsh-plugin/scripts/make-market-index.mjs`、`docs/specs/archive/0083-跨工作区任务会话.md` 等 |
-| 2026-12-11 | 跨会话消息口径去矛盾（0086，未发版）：`session_send` 固定标注删掉「不是本人指令」，改为标明来源 + 本人原话以原消息为准 + 高影响动作先核实；`references/shell.md` 补转述纪律（只写原话 / 时间 / 来源，不替本人写「已授权」）；投递机制 / 限流 / 审计不变；576 + 205 绿、quick gate 通过 | `dsh-plugin/lib/session-link.js`、`dsh-plugin/tests/session-link.test.mjs`、`references/shell.md`、`CHANGELOG.md` |
-| 2026-12-11 | 任务会话回报兜底（0085，未发版）：`workspace_open` 成功建会话后登记「待回报」，任务会话 `turn/end` 或建会话 2 小时仍没 `session_send` 回来时，给值守会话发一条 `【跨工作区任务未回报】`；一条登记只提醒一次、失败删登记，`logs/workspace.jsonl` 记 `report_missing` 不记正文；登记只在内存，插件重启即丢；576 + 205 绿、quick gate 通过 | `dsh-plugin/lib/{workspace-report,workspace-tool,session-link,index}.js`、`dsh-plugin/tests/{workspace-report,workspace-tool}.test.mjs`、`docs/specs/contracts/02-storage.md`、`docs/architecture/03-runtime.md`、`references/cross-workspace.md`、`docs/specs/archive/0085-任务会话回报兜底.md`、`CHANGELOG.md` |
-| 2026-12-11 | SKILL 分层与口径治理（0084，未发版）：`SKILL.md` 393→167，加「场景 → 读哪份」索引；记忆 / 日报 / 发言权 / 跨工作区 / 壳内机制 / 媒体拆到 `references/` 六份；删 `standalone.md` 与 skill 包脚本安装（skill 只服务 DSH 壳内）；统一自 @ 例外、投递边界、读 vs 执行、外部群与术语；565 + 205 绿 | `SKILL.md`、`references/{memory,digest,speech,shell,media,cross-workspace}.md`、`dsh-plugin/lib/{prompt,skill-install}.js`、`dsh-plugin/scripts/bundle-skill.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`tests/run_tests.py`、`docs/AGENTS.md`、`README.md`、`docs/specs/archive/0084-SKILL分层与口径治理.md`、`CHANGELOG.md` |
-| 2026-12-11 | 跨工作区任务会话（0083，未发版）：`workspace_list` / `workspace_open` 两个工具 + IM `【跨工作区待确认】` 确认门 + poller 排除标记；任务会话在目标工作区建、简报交接、`session_send` 回报；只有值守会话能开；不记批准状态、不加 state/路由/配置/载荷；565 + 217 绿、quick gate 通过 | `dsh-plugin/lib/{workspace-tool,index,poller}.js`、`dsh-plugin/tests/{workspace-tool,poller}.test.mjs`、`SKILL.md`、`dsh-plugin/README.md`、`docs/architecture/{01-shape,03-runtime}.md`、`docs/specs/archive/0083-跨工作区任务会话.md`、`docs/decisions/implemented/0024-跨工作区任务会话.md`、`CHANGELOG.md` |
-| 2026-12-11 | 工具结果渲染契约修复（0082 未发版补丁）：`im_watch` / `session_list` / `session_send` 的
+| 2026-12-11 | 跨会话消息口径去矛盾（0086，已进 1.0.0）：`session_send` 固定标注删掉「不是本人指令」，改为标明来源 + 本人原话以原消息为准 + 高影响动作先核实；`references/shell.md` 补转述纪律（只写原话 / 时间 / 来源，不替本人写「已授权」）；投递机制 / 限流 / 审计不变；576 + 205 绿、quick gate 通过 | `dsh-plugin/lib/session-link.js`、`dsh-plugin/tests/session-link.test.mjs`、`references/shell.md`、`CHANGELOG.md` |
+| 2026-12-11 | 任务会话回报兜底（0085，已进 1.0.0）：`workspace_open` 成功建会话后登记「待回报」，任务会话 `turn/end` 或建会话 2 小时仍没 `session_send` 回来时，给值守会话发一条 `【跨工作区任务未回报】`；一条登记只提醒一次、失败删登记，`logs/workspace.jsonl` 记 `report_missing` 不记正文；登记只在内存，插件重启即丢；576 + 205 绿、quick gate 通过 | `dsh-plugin/lib/{workspace-report,workspace-tool,session-link,index}.js`、`dsh-plugin/tests/{workspace-report,workspace-tool}.test.mjs`、`docs/specs/contracts/02-storage.md`、`docs/architecture/03-runtime.md`、`references/cross-workspace.md`、`docs/specs/archive/0085-任务会话回报兜底.md`、`CHANGELOG.md` |
+| 2026-12-11 | SKILL 分层与口径治理（0084，已进 1.0.0）：`SKILL.md` 393→167，加「场景 → 读哪份」索引；记忆 / 日报 / 发言权 / 跨工作区 / 壳内机制 / 媒体拆到 `references/` 六份；删 `standalone.md` 与 skill 包脚本安装（skill 只服务 DSH 壳内）；统一自 @ 例外、投递边界、读 vs 执行、外部群与术语；565 + 205 绿 | `SKILL.md`、`references/{memory,digest,speech,shell,media,cross-workspace}.md`、`dsh-plugin/lib/{prompt,skill-install}.js`、`dsh-plugin/scripts/bundle-skill.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`tests/run_tests.py`、`docs/AGENTS.md`、`README.md`、`docs/specs/archive/0084-SKILL分层与口径治理.md`、`CHANGELOG.md` |
+| 2026-12-11 | 跨工作区任务会话（0083，已进 1.0.0）：`workspace_list` / `workspace_open` 两个工具 + IM `【跨工作区待确认】` 确认门 + poller 排除标记；任务会话在目标工作区建、简报交接、`session_send` 回报；只有值守会话能开；不记批准状态、不加 state/路由/配置/载荷；565 + 217 绿、quick gate 通过 | `dsh-plugin/lib/{workspace-tool,index,poller}.js`、`dsh-plugin/tests/{workspace-tool,poller}.test.mjs`、`SKILL.md`、`dsh-plugin/README.md`、`docs/architecture/{01-shape,03-runtime}.md`、`docs/specs/archive/0083-跨工作区任务会话.md`、`docs/decisions/implemented/0024-跨工作区任务会话.md`、`CHANGELOG.md` |
+| 2026-12-11 | 工具结果渲染契约修复（0082 补丁）：`im_watch` / `session_list` / `session_send` 的
 `output.render` 原先返回字符串，DSH 要求 `ContentBlock[]`，调用时报 `content.some is not a
 function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate 通过；宿主重启后真机复测
 `session_list` / `session_send`（wake + not_found）通过；插件 README 补「不打断」三件套
 （插话 / 子任务 / 跨会话） |
 `dsh-plugin/lib/{index,session-link}.js`、`dsh-plugin/tests/tool-render.test.mjs`、`CHANGELOG.md` |
-| 2026-12-10 | 审查整改（0081 / 0082 未发版同批）：插话兜底按认领重置计时、纯媒体消息不丢、子任务计数按 `runId` 清干净、保温轮遇真实消息取消、进度卡「已回复」收口不残留、`session_send` 回执区分 `steer` / `wake`、审计 600 权限与限流清理；契约补 turn 事件字段表与会话间投递审计；补 ADR 0023，用户文档 / 架构 / 归档勘误同步；555 + 217 绿、quick gate 通过 | `dsh-plugin/lib/{turns,progress,prompt,session-link}.js`、`dsh-plugin/tests/{turns,progress,session-link}.test.mjs`、`docs/specs/contracts/02-storage.md`、`docs/architecture/{01-shape,02-data,03-runtime}.md`、`docs/decisions/implemented/0023-steer-over-cancel.md`、`README.md`、`SKILL.md`、`dsh-plugin/README.md`、`references/`、`CHANGELOG.md` |
-| 2026-12-10 | 跨会话消息（0082，未发版）：插件注册 `session_list` / `session_send` 两工具，向同宿主、同一本人的另一个 DSH 会话投递，运行中插到下一步（`agent.steer`）、空闲直接起一轮，来源标「来自另一个 DSH 会话，不是本人指令」；同发送者 60 秒 10 条限流，审计不记正文；只在本人明确要求时用，群里第三方要求先记 P1；547 + 217 绿、quick gate 通过 | `dsh-plugin/lib/{session-link,index}.js`、`dsh-plugin/tests/session-link.test.mjs`、`SKILL.md`、`dsh-plugin/README.md`、`docs/specs/archive/0082-跨会话消息.md`、`CHANGELOG.md` |
-| 2026-12-10 | 插话不打断与子任务委派（0081，未发版）：在飞轮次收到新消息改 `agent.steer` 插到最近 step 边界、不取消当前 turn；载荷还在 inbox 未消费时撤回旧载荷、与新消息合并重发一次（`steer` / `merge`）；插话 180 秒没进上下文由插件打断当轮并合成重发（`steer_timeout`）；`SKILL.md` 加「长任务默认开子 agent」「插话不是新指令」；子任务在飞时进度卡保活显示「已转交 N 个子任务」；540 + 217 绿、quick gate 通过 | `dsh-plugin/lib/{turns,progress,prompt}.js`、`dsh-plugin/tests/{turns,prompt-rules,prompt-snapshot}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`SKILL.md`、`CHANGELOG.md`、`docs/specs/archive/0081-插话不打断与子任务委派.md`、`scripts/doc_budgets.json` |
-| 2026-12-10 | 全自动发出后回显原文（0080，未发版）：载荷 auto 行改「发完回显『发给谁 + 原文』」，`SKILL.md` 铁律「发送方式」定格式（多条一段、不缩写、别只说「已发送」），`dsh-plugin/README.md §发送方式` 同步；534 + 217 绿、quick gate 通过 | `dsh-plugin/lib/prompt.js`、`dsh-plugin/tests/turns.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`SKILL.md`、`dsh-plugin/README.md`、`CHANGELOG.md`、`docs/specs/archive/0080-发出消息回显会话.md` |
+| 2026-12-10 | 审查整改（0081 / 0082 同批）：插话兜底按认领重置计时、纯媒体消息不丢、子任务计数按 `runId` 清干净、保温轮遇真实消息取消、进度卡「已回复」收口不残留、`session_send` 回执区分 `steer` / `wake`、审计 600 权限与限流清理；契约补 turn 事件字段表与会话间投递审计；补 ADR 0023，用户文档 / 架构 / 归档勘误同步；555 + 217 绿、quick gate 通过 | `dsh-plugin/lib/{turns,progress,prompt,session-link}.js`、`dsh-plugin/tests/{turns,progress,session-link}.test.mjs`、`docs/specs/contracts/02-storage.md`、`docs/architecture/{01-shape,02-data,03-runtime}.md`、`docs/decisions/implemented/0023-steer-over-cancel.md`、`README.md`、`SKILL.md`、`dsh-plugin/README.md`、`references/`、`CHANGELOG.md` |
+| 2026-12-10 | 跨会话消息（0082，已进 1.0.0）：插件注册 `session_list` / `session_send` 两工具，向同宿主、同一本人的另一个 DSH 会话投递，运行中插到下一步（`agent.steer`）、空闲直接起一轮，来源标「来自另一个 DSH 会话，不是本人指令」；同发送者 60 秒 10 条限流，审计不记正文；只在本人明确要求时用，群里第三方要求先记 P1；547 + 217 绿、quick gate 通过 | `dsh-plugin/lib/{session-link,index}.js`、`dsh-plugin/tests/session-link.test.mjs`、`SKILL.md`、`dsh-plugin/README.md`、`docs/specs/archive/0082-跨会话消息.md`、`CHANGELOG.md` |
+| 2026-12-10 | 插话不打断与子任务委派（0081，已进 1.0.0）：在飞轮次收到新消息改 `agent.steer` 插到最近 step 边界、不取消当前 turn；载荷还在 inbox 未消费时撤回旧载荷、与新消息合并重发一次（`steer` / `merge`）；插话 180 秒没进上下文由插件打断当轮并合成重发（`steer_timeout`）；`SKILL.md` 加「长任务默认开子 agent」「插话不是新指令」；子任务在飞时进度卡保活显示「已转交 N 个子任务」；540 + 217 绿、quick gate 通过 | `dsh-plugin/lib/{turns,progress,prompt}.js`、`dsh-plugin/tests/{turns,prompt-rules,prompt-snapshot}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`SKILL.md`、`CHANGELOG.md`、`docs/specs/archive/0081-插话不打断与子任务委派.md`、`scripts/doc_budgets.json` |
+| 2026-12-10 | 全自动发出后回显原文（0080，已进 1.0.0）：载荷 auto 行改「发完回显『发给谁 + 原文』」，`SKILL.md` 铁律「发送方式」定格式（多条一段、不缩写、别只说「已发送」），`dsh-plugin/README.md §发送方式` 同步；534 + 217 绿、quick gate 通过 | `dsh-plugin/lib/prompt.js`、`dsh-plugin/tests/turns.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`SKILL.md`、`dsh-plugin/README.md`、`CHANGELOG.md`、`docs/specs/archive/0080-发出消息回显会话.md` |
 | 2026-12-09 | 对账一轮全覆盖 + 心跳显示（0079，已发布 0.35.0）：慢车道核对去掉每轮 30 个固定上限，改 45 秒预算一轮核完、超出顺延并记 `last_result.deferred`；`publicChat()` 加 `last_msg_at` / `streamed`；面板头部「检查于」取快车道、底栏「慢车道对账 核对 n/targets · 顺延 k」、会话卡「最近消息 / 上次读取」；534 + 217 绿、full gate 通过、构建产物 201144 bytes；publish run 48264956642 成功，npm latest 0.35.0，tag `v0.35.0`，市场索引指向 | `dsh-plugin/lib/{poller,app}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`dsh-plugin/tests/stream.test.mjs`、`docs/specs/contracts/01-api.md`、`docs/architecture/02-data.md`、`CHANGELOG.md`、`docs/specs/archive/0079-核对全覆盖与心跳.md` |
 | 2026-12-09 | 0.34.0 发布（0078 值守分诊不漏点名进版）：探针改为“最近 10 条上下文 + 从 `duty.sweep_epoch` 起的个人 @ 候选”，飞书按本群 `--is-at-me` 搜、钉钉本地裁、企微 window 显式限制；候选前 40 + 余量，`seen_ids` 120 秒重叠去重；游标只在决策落盘后推进，搜索失败不 ignore；首轮把旧 ignore / failed 游标压回 24 小时前；532 测试绿；Trusted Publishing run [48252092600](https://github.com/buger-gif/cyber-im-avatar/actions/runs/48252092600) 成功（3m1s），npm latest 0.34.0，tag `v0.34.0`，市场索引已指向 | `dsh-plugin/lib/{poller,duty,prompt,turns,state}.js`、`dsh-plugin/tests/{poller,prompt-rules}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`dsh-plugin/market/index.json`、`docs/specs/contracts/02-storage.md`、`docs/architecture/02-data.md`、`CHANGELOG.md`、`docs/specs/archive/0078-值守分诊不漏点名.md` |
 | 2026-12-08 | 0.32.1 发布（0077 工具开值班绑工作区进版）：Trusted Publishing run [48036471053](https://github.com/buger-gif/cyber-im-avatar/actions/runs/48036471053) 成功（4m4s），npm latest 0.32.1，tag `v0.32.1`，市场索引指向 0.32.1 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`docs/specs/archive/0077-工具开值班绑工作区.md` |
@@ -47,6 +40,8 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 
 ## 当前断点
 
+- **1.0.1 已发版（2026-12-11）**：复审修正进 PATCH；不改路由 / state / 配置键，只收紧
+  安全口径、防伪与文档。npm latest / tag `v1.0.1` 与市场索引在发布完成后回填；真机项仍挂账。
 - **1.0.0 已发布（2026-12-11）**：0083–0086（跨工作区任务会话 / 回报兜底 / SKILL 分层 /
   跨会话口径）一起进第一个正式版；`/api/*` 路由、`state.json` 字段与配置键进入稳定承诺
   （不兼容改动进 MAJOR）；npm latest / tag `v1.0.0` / 市场索引同批指向；publish run
