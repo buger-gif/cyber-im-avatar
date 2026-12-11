@@ -19,7 +19,8 @@
 | 2026-12-11 | 工具结果渲染契约修复（0082 未发版补丁）：`im_watch` / `session_list` / `session_send` 的
 `output.render` 原先返回字符串，DSH 要求 `ContentBlock[]`，调用时报 `content.some is not a
 function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate 通过；宿主重启后真机复测
-`session_list` / `session_send`（wake + not_found）通过 |
+`session_list` / `session_send`（wake + not_found）通过；插件 README 补「不打断」三件套
+（插话 / 子任务 / 跨会话） |
 `dsh-plugin/lib/{index,session-link}.js`、`dsh-plugin/tests/tool-render.test.mjs`、`CHANGELOG.md` |
 | 2026-12-10 | 审查整改（0081 / 0082 未发版同批）：插话兜底按认领重置计时、纯媒体消息不丢、子任务计数按 `runId` 清干净、保温轮遇真实消息取消、进度卡「已回复」收口不残留、`session_send` 回执区分 `steer` / `wake`、审计 600 权限与限流清理；契约补 turn 事件字段表与会话间投递审计；补 ADR 0023，用户文档 / 架构 / 归档勘误同步；555 + 217 绿、quick gate 通过 | `dsh-plugin/lib/{turns,progress,prompt,session-link}.js`、`dsh-plugin/tests/{turns,progress,session-link}.test.mjs`、`docs/specs/contracts/02-storage.md`、`docs/architecture/{01-shape,02-data,03-runtime}.md`、`docs/decisions/implemented/0023-steer-over-cancel.md`、`README.md`、`SKILL.md`、`dsh-plugin/README.md`、`references/`、`CHANGELOG.md` |
 | 2026-12-10 | 跨会话消息（0082，未发版）：插件注册 `session_list` / `session_send` 两工具，向同宿主、同一本人的另一个 DSH 会话投递，运行中插到下一步（`agent.steer`）、空闲直接起一轮，来源标「来自另一个 DSH 会话，不是本人指令」；同发送者 60 秒 10 条限流，审计不记正文；只在本人明确要求时用，群里第三方要求先记 P1；547 + 217 绿、quick gate 通过 | `dsh-plugin/lib/{session-link,index}.js`、`dsh-plugin/tests/session-link.test.mjs`、`SKILL.md`、`dsh-plugin/README.md`、`docs/specs/archive/0082-跨会话消息.md`、`CHANGELOG.md` |
