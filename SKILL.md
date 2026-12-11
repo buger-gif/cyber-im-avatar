@@ -22,6 +22,7 @@ description: 赛博办公 IM 分身——在 DSH 插件里以用户本人身份�
 | 群里判断要不要开口 | `references/speech.md` |
 | 要改别的项目工作区 | `references/cross-workspace.md` |
 | 发送方式 / 进度卡 / 子任务 / 插话 / 心跳的机制细节 | `references/shell.md` |
+| 给另一个 DSH 会话发消息（`session_list` / `session_send`） | `references/shell.md §跨会话工具` |
 | 图片 / 文件 / 语音 / 视频 | `references/media.md` |
 | 查平台命令、字段与坑位 | `references/feishu.md` / `references/wecom.md` / `references/dingtalk.md`（只读本平台） |
 | 报错 / 发不出 / 读不到 | `references/troubleshooting.md`（先分诊） |
