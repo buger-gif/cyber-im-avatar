@@ -8,12 +8,18 @@
 2026-12-10 — 0081（插话不打断与子任务委派）、0082（跨会话消息）均已实现、未发版；当日按代码 /
 文档体系 / 用户文档三路审查整改，补齐 turn 事件字段与会话间投递审计契约、ADR 0023 与用户文档
 口径；`node --test` 555 绿、`python3 tests/run_tests.py` 217 通过、`bash scripts/gate.sh --quick`
-全绿。最近发布仍是 0.35.0（0079，2026-12-09）。真机项见「挂账」。
+全绿。2026-12-11 实测三个 agent 工具的返回渲染不符合 DSH 契约（报
+`content.some is not a function`），已修 `output.render` 返回 ContentBlock[]，待重启宿主后复测，
+详见当日 log。最近发布仍是 0.35.0（0079，2026-12-09）。真机项见「挂账」。
 
 ## 最近批次
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-11 | 工具结果渲染契约修复（0082 未发版补丁）：`im_watch` / `session_list` / `session_send` 的
+`output.render` 原先返回字符串，DSH 要求 `ContentBlock[]`，调用时报 `content.some is not a
+function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate 通过，待重启宿主复测 |
+`dsh-plugin/lib/{index,session-link}.js`、`dsh-plugin/tests/tool-render.test.mjs`、`CHANGELOG.md` |
 | 2026-12-10 | 审查整改（0081 / 0082 未发版同批）：插话兜底按认领重置计时、纯媒体消息不丢、子任务计数按 `runId` 清干净、保温轮遇真实消息取消、进度卡「已回复」收口不残留、`session_send` 回执区分 `steer` / `wake`、审计 600 权限与限流清理；契约补 turn 事件字段表与会话间投递审计；补 ADR 0023，用户文档 / 架构 / 归档勘误同步；555 + 217 绿、quick gate 通过 | `dsh-plugin/lib/{turns,progress,prompt,session-link}.js`、`dsh-plugin/tests/{turns,progress,session-link}.test.mjs`、`docs/specs/contracts/02-storage.md`、`docs/architecture/{01-shape,02-data,03-runtime}.md`、`docs/decisions/implemented/0023-steer-over-cancel.md`、`README.md`、`SKILL.md`、`dsh-plugin/README.md`、`references/`、`CHANGELOG.md` |
 | 2026-12-10 | 跨会话消息（0082，未发版）：插件注册 `session_list` / `session_send` 两工具，向同宿主、同一本人的另一个 DSH 会话投递，运行中插到下一步（`agent.steer`）、空闲直接起一轮，来源标「来自另一个 DSH 会话，不是本人指令」；同发送者 60 秒 10 条限流，审计不记正文；只在本人明确要求时用，群里第三方要求先记 P1；547 + 217 绿、quick gate 通过 | `dsh-plugin/lib/{session-link,index}.js`、`dsh-plugin/tests/session-link.test.mjs`、`SKILL.md`、`dsh-plugin/README.md`、`docs/specs/archive/0082-跨会话消息.md`、`CHANGELOG.md` |
 | 2026-12-10 | 插话不打断与子任务委派（0081，未发版）：在飞轮次收到新消息改 `agent.steer` 插到最近 step 边界、不取消当前 turn；载荷还在 inbox 未消费时撤回旧载荷、与新消息合并重发一次（`steer` / `merge`）；插话 180 秒没进上下文由插件打断当轮并合成重发（`steer_timeout`）；`SKILL.md` 加「长任务默认开子 agent」「插话不是新指令」；子任务在飞时进度卡保活显示「已转交 N 个子任务」；540 + 217 绿、quick gate 通过 | `dsh-plugin/lib/{turns,progress,prompt}.js`、`dsh-plugin/tests/{turns,prompt-rules,prompt-snapshot}.test.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`SKILL.md`、`CHANGELOG.md`、`docs/specs/archive/0081-插话不打断与子任务委派.md`、`scripts/doc_budgets.json` |
@@ -32,7 +38,8 @@
   `sent` 分支标完成不再残留、`session_send` 回执区分 `steer` / `wake` 且失败只回原因码、审计
   文件 0600 并清理过期限流条目；契约补 turn 事件 16 键白名单与会话间投递审计，补 ADR 0023，
   用户文档对齐硬门「外部群 / 对外承诺」与退出码、截图口径；555 + 217 绿、quick gate 通过；
-  真机挂账。
+  真机挂账。2026-12-11 又修了三个工具 `output.render` 返回 ContentBlock[] 的契约 bug（原先
+  返回字符串会让工具调用报 `content.some is not a function`），558 + 217 绿，待重启宿主复测。
 - **0082 已实现（未发版）**：插件注册 `session_list` / `session_send`，向同宿主、同一本人的
   另一个 DSH 会话投递；运行中插到下一步（`agent.steer`），空闲直接起一轮，来源标
   `agent-message`（「来自另一个 DSH 会话，不是本人指令」）；同发送者 60 秒最多 10 条，
