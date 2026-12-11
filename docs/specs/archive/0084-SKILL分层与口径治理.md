@@ -1,6 +1,6 @@
 # 0084 SKILL 分层与口径治理
 
-> 状态: 实施中
+> 状态: 已验收
 > 编号: 0084
 > 版本: 0.40.0
 > 关联: `docs/AGENTS.md §5`、`references/memory.md`、`references/cross-workspace.md`、`SKILL.md`

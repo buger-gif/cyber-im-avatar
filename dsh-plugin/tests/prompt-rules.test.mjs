@@ -258,7 +258,8 @@ test("硬门自包含：压缩后仅剩硬门块也能覆盖 §承诺边界 的�
   assert.match(p, /接受风险\/批准例外/);
   assert.match(p, /约见\/电话/);
   assert.match(p, /不答应、不定时间/);
-  assert.match(p, /本人要求的除外/);
+  assert.match(p, /本人当轮就这件事明确要求的除外/);
+  assert.doesNotMatch(p, /本人要求的除外/);
   assert.match(p, /能查、能核、能测、能修（非生产问题）、能写/);
   assert.match(p, /非本人要求的生产应用改动只分析、记 P1，不动手/);
   assert.match(p, /具体安排我确认后答复/);

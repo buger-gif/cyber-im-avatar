@@ -3,18 +3,18 @@
 > 目标态描述。改了 `lib/index.js` 的挂载方式或 `lib/app.js` 的传输层，
 > 或者想「顺手起个本地服务」之前，先读这篇。
 
-## 同一个仓库，两种形态
+## 同一个仓库：DSH 插件与旧版 Skill 脚本
 
 | 形态 | 入口 | 谁在等消息 | 适合 |
 | --- | --- | --- | --- |
-| Skill | `SKILL.md` + `scripts/*_listen_cli.py` | agent 自己起一个阻塞进程，命中才退出 | 挂在 Claude Code / WorkBuddy 里，按需值守 |
+| Skill（旧版） | `SKILL.md` + `scripts/*_listen_cli.py` | agent 自己起一个阻塞进程，命中才退出 | 保留仓库内脚本的独立监听用法；不再更新文档 |
 | DSH 插件 | `dsh-plugin/` | 宿主进程内定时轮询；命中唤醒绑定 DSH 会话 | 想要一个常驻 GUI：侧边栏席位、右侧栏值守面板、分身实例 |
 
 两者共用同一套平台适配知识（`references/`）和同一份 CLI 登录态（`~/.im-standin/env.json`），
-但**代码不共享**：skill 侧是 `listen_core.py` + 三个适配器，插件侧是 `lib/im.js`。
-这是有意的——skill 要能在没有 DSH 的机器上跑，插件要常驻且带 GUI，硬合并会让两边都变脆。
+但**代码不共享**：旧版脚本侧是 `listen_core.py` + 三个适配器，插件侧是 `lib/im.js`。
+新装只支持 DSH 插件；旧版脚本仍可在没有 DSH 的机器上跑，但不再更新文档。
 
-## Skill 形态：等待发生在脚本里
+## 旧版 Skill 脚本形态：等待发生在脚本里
 
 ```
 listen_cli --chat-id X --until T   （阻塞轮询本地 CLI，最多到 T）
@@ -29,9 +29,10 @@ listen_cli --chat-id X --until T   （阻塞轮询本地 CLI，最多到 T）
 ## 插件形态：Node 单进程，宿主内路由
 
 ```
-每 interval_min（≥10 分钟）
+每 60 秒（poll.fast_sec，0 可关）：只拉既有候选的私聊 + timer=1 的群
+每 ≥10 分钟（会话发现 / 列表刷新下限）：
   ├─ 刷会话列表（只取元数据，不拉正文）
-  ├─ 拉值守私聊 + timer=1 的群
+  ├─ 补拉慢车道
   ├─ 分类进每会话最近 10 条，待回/计数从这 10 条派生
   └─ 面板轮询 /api/status 拿计数，不靠推送
 点开会话 → 在线拉 30 条，失败回退本地指针
@@ -90,7 +91,7 @@ token 用 `randomBytes(24)` 在进程启动时生成，经 `webserver/index-inje
 | `lib/poller.js` | 轮询调度、拉取节奏、分类、唤醒判定 | 平台命令拼装 |
 | `lib/im.js` | 平台适配（拉列表 / 拉消息 / 发消息 / 搜索 / 身份） | 调度策略 |
 | `lib/turns.js` | live turn 状态机、append-only prompt、会话权限、取消 | 平台命令行细节、画像内容 |
-| `lib/session-link.js` | 宿主全局注册 `session_list` / `session_send`：同宿主会话互发（来源标 `agent-message`，正文写明不是本人指令）、60 秒 10 条限流、投递审计 | 读取消息正文、替本人对外发言 |
+| `lib/session-link.js` | 宿主全局注册 `session_list` / `session_send`：同宿主会话互发（来源标 `agent-message`，首行只标来源）、60 秒 10 条限流、投递审计 | 读取消息正文、替本人对外发言 |
 | `lib/workspace-tool.js` | 宿主全局注册 `workspace_list` / `workspace_open`：列已登记工作区、让值守会话在目标工作区开任务会话并投递简报、10 分钟 5 次限流、审计（不记正文） | 判断该不该跨 / 本人同不同意、直接改目标工作区 |
 | `lib/workspace-report.js` | 任务会话「待回报」登记（只在内存）、任务会话 `turn/end` 或 2 小时超时给值守会话补一条 `【跨工作区任务未回报】`、审计 `report_missing`（不记正文） | 判断任务结论、收藏登记做账本 |
 | `lib/profiles.js` / `workspaces.js` / `sessions.js` | 画像（单聊一份人物档案、群两层）、旧私聊工作本整文件搬迁、DSH 工作区只读适配、会话路径换算 | 轮询 |

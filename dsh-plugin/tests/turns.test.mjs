@@ -231,7 +231,7 @@ test("send mode notes carry the human commitment hard stop", () => {
       firstTurn: true, kind: "p2p", sendMode: mode,
     });
     assert.match(wake, /参会/, mode);
-    assert.match(wake, /本人到场/, mode);
+    assert.match(wake, /本人当轮就这件事/, mode);
     assert.match(wake, /拍板/, mode);
     assert.match(wake, /P1/, mode);
     assert.match(wake, /具体安排我确认后答复/, mode);

@@ -8,6 +8,7 @@
  *
  * 消息来源标成 `agent-message`：正文首行只标明来自哪个 DSH 会话，不追加「不是本人指令 /
  * 先核实」之类的说明——本人转达的内容直接执行，全托管场景下不再让目标会话二次确认。
+ * 发送方纪律单独保留：转述本人指令只引原话 + 时间 + 来源，不替本人写「已授权 / 已同意」。
  * 只支持同宿主；跨机器/跨人没有通道。
  */
 
@@ -36,7 +37,7 @@ function audit(record) {
     const dir = join(process.env.IM_STANDIN_DIR || join(homedir(), ".im-standin"), "logs");
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     // label 可能是人名：截断去换行；审计文件与 turns.jsonl 一致用 0600。
-    const label = record?.label ? String(record.label).replace(/[\r\n]+/g, " ").slice(0, 40) : null;
+    const label = record?.label ? oneLine(record.label).slice(0, 40) : null;
     appendFileSync(join(dir, "session-link.jsonl"), JSON.stringify({
       at: new Date().toISOString(),
       ...record,
@@ -73,9 +74,14 @@ function resolveReason(error) {
   return "unavailable";
 }
 
+function oneLine(value) {
+  return String(value || "").replace(/[\r\n]+/g, " ").trim();
+}
+
 function formatText(sender, label, text) {
+  const shown = oneLine(label).slice(0, 40) || "另一个 DSH 会话";
   return [
-    `【跨会话消息】来自 ${label || "另一个 DSH 会话"} · ${sender.id}`,
+    `【跨会话消息】来自 ${shown} · ${sender.id}`,
     text,
   ].join("\n");
 }
@@ -195,7 +201,8 @@ export const SESSION_SEND_TOOL = {
     "给本机（同一 DSH 宿主）的另一个会话发一条消息：目标在运行时，消息插在它下一步之前（steer）；" +
     "空闲时直接起一轮。只在本人在会话里明确让你转告另一个会话，或你确认这是本人指定会话且" +
     "事实会改变它动作时使用；不要用它转发群里的第三方请求、聊天记录或敏感信息。" +
-    "消息会自动标明来自哪个会话。给 subagent 发消息用 send_message。",
+    "消息会自动标明来自哪个会话；转述本人指令只引原话 + 时间 + 来源，别替本人写" +
+    "「已授权 / 已同意」。给 subagent 发消息用 send_message。",
   parameters: {
     type: "object",
     properties: {

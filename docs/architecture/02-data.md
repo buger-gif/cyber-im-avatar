@@ -9,22 +9,21 @@
 ~/.im-standin/            目录 0700
 ├── state.json            唯一状态：配置 / 值守名单 / 最近 10 条指针（0600）
 ├── state.json.bak        上一次写入的备份
-├── env.json              各平台 CLI 路径、本人身份（只读，skill 形态共用）
+├── env.json              各平台 CLI 路径、本人身份（只读，插件与旧版脚本共用）
 ├── panel.db.migrated     旧 SQLite，只作迁移证据，运行期不再读
-├── persona.md            本人语气（学风格产出，只含风格不含事实）
 ├── profiles/people/<platform>/<person_id>.md  人物档案（跨会话，键＝消息发送者 ID；单聊只有这一份）
 ├── profiles/<platform>/<chat_id>.md           会话工作本（仅群：本群成立的规矩与上下文）
 ├── duty/                 私有值守台：policy.md（初始版本）+ decisions/<event_id>.json
 ├── digest/               每日关注摘要（一个日期一份，agent 整理、用户可在面板改）
 ├── media/                唤醒时取回的媒体（7 天 / 单会话 200MB 清理）
-├── states/*.pos          监听水位（skill 形态）
+├── states/*.pos          监听水位（旧版 Skill 脚本形态）
 └── logs/
     ├── turns.jsonl       turn 事件流水（唤醒 / 打断 / 插话 / 结束；无正文）
     └── session-link.jsonl 会话间投递审计（来源 / 目标 / 字符数；无正文、无轮转）
 ```
 
 消息正文**只在待回时**落本机：`recent[].content` 不上传、不进日志；处理完/知会/已发只留指针，
-历史正文回平台在线查。学风格只取本人发言并脱敏（`scripts/data_guard.py`）。
+历史正文回平台在线查。
 
 `logs/turns.jsonl` 只记事件名（唤醒 / 打断 / 插话 `steer` / 子任务 `subagent` / 结束）、
 平台 / 会话 ID、turn ID、耗时与原因，**不记正文、发送者与聊天名**；
@@ -70,7 +69,7 @@ Markdown，都不在 `state.json` 里。**群两层，单聊一份**：
 - **上限与整理**：每份软 8KB / 硬 12KB（超限拒写、不截断），目录 700、文件 600、
   临时文件 + rename；`历史结论` >20 条或日期流水 >8 条时必须整理，缩小时旧全文归档到
   `<文件>.history.md`。
-- **索引**：`env.json` 只读，独立形态单聊目标的 `profile_file` 也指向人物档案；不写人物索引。
+- **索引**：`env.json` 只读，旧版独立脚本形态单聊目标的 `profile_file` 也指向人物档案；不写人物索引。
   `target` 标记的服务对象一定有记忆文件，但不一定有单独的工作本。
 - **删除与迁移**：`DELETE /api/forget` 只删旧工作本与会话状态，人物档案跨会话保留；
   删人物走 `DELETE /api/persons`。旧私聊工作本在新版第一次被碰到时整文件搬进人物档案，

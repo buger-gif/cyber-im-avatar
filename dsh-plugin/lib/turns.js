@@ -1,11 +1,11 @@
 /**
  * turns.js — 把唤醒 prompt 送进绑定的 DSH live 会话，等这一轮结束。
  *
- * 编排层：resolve 会话、打断在飞 turn、followup、看门狗、日志与状态回写；
+ * 编排层：resolve 会话、steer 插话、followup、看门狗、日志与状态回写；
  * 载荷拼装在 `prompt.js`，这里不拼文案。
  * 没有 headless 子进程：sessionController.resolveAgent() 拿到的就是 DSH 里
  * 同一个 agent；UI 打开它不会再抢 session.lock。一个宿主进程内按 chat 串行；
- * 新消息到达时先取消旧 turn，再在同一 session 里跑新的。
+ * 新消息到达时优先 steer 插到下一步；180 秒没被消费才打断当轮、合并重发。
  */
 import crypto from "node:crypto";
 import fs from "node:fs";

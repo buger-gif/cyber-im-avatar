@@ -136,6 +136,7 @@ test("workspace_open creates a task session and steers the brief", async () => {
   assert.match(text, /只改这个工作区/);
   assert.match(text, /session_send/);
   assert.match(text, /oc_duty/, "任务消息要带上值守会话");
+  assert.doesNotMatch(text, /本人已同意/, "插件不替本人背书，只说明任务由值守会话发起");
 
   const blocks = WORKSPACE_OPEN_TOOL.output.render({}, res);
   assert.ok(Array.isArray(blocks));

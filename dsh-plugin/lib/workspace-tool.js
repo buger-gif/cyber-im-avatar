@@ -189,7 +189,7 @@ export function resolveWorkspaceRow(rows, query) {
 }
 
 function buildTaskMessage({ senderId, chat, workspace, task }) {
-  const lines = [`【跨工作区任务】来自 IM 值守会话 ${senderId}（本人已同意这次跨区）`];
+  const lines = [`【跨工作区任务】来自 IM 值守会话 ${senderId}（由该会话按本人指令或确认流程发起）`];
   if (chat) {
     const name = oneLine(chat.name) || String(chat.chat_id || "");
     lines.push(`值守会话：${chat.platform} · ${name}（${chat.chat_id}）`);

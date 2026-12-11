@@ -121,17 +121,8 @@
 - 等陈默确认 11 月的上线窗口
 ```
 
-## 学习区：越用越像，越用越懂
+## 旧独立形态留下的文件
 
-全部落在 `~/.im-standin/`（个人数据与 skill 目录分离，升级/重装不丢），脚本自动收紧为目录
-700、文件 600：
-
-- `persona.md` — 本人风格（句长分段、口头禅、称呼、打字特征、响应节奏、禁忌句式）；
-  不复制聊天事实与凭据，用户纠正后立即写回。
-- `self_corpus.jsonl` — 脱敏语料；必须显式 `--chats` 选择来源，默认保留 30 天
-  （`--retention-days` 调整，0=不限）。
-- `profiles/people/<platform>/<person_id>.md` — 人物档案：按发送者 ID 命名，跨会话复用；
-  单聊只有这一份。
-- `profiles/<platform>/<chat_id>.md` — 会话工作本（只给群）；`env.json` → `targets` 只存
-  会话目标索引。
+早期独立 Skill 形态可能在 `~/.im-standin/` 留下 `persona.md`（风格）与 `self_corpus.jsonl`
+（脱敏语料）；DSH 壳内不读这两份，也不据此学风格。人物档案与会话工作本仍按上表路径读写。
 
