@@ -6,6 +6,7 @@
 
 用法: python3 tests/run_tests.py
 """
+import glob
 import json
 import os
 import shutil
@@ -214,15 +215,12 @@ def test_docs():
                 leak.append(f"{os.path.basename(f)}:{pat}")
     check("无真实 ID / token 泄漏", not leak, "; ".join(leak))
 
-    # ④ 权限标准必须随包走（SKILL.md 或独立形态手册；两者都在 skill 安装包里）
-    skill = _skill_docs()
-    for kw, why in (("权限标准", "缺章节标题"),
-                    ("keep", "缺默认策略说明"),
-                    ("minimal", "缺最小集策略"),
-                    ("--allow-add", "缺扩权闸门用法"),
-                    ("--domain all", "缺「默认全量申请」这个坑"),
-                    ("企业微信 / 钉钉", "缺无 scope 平台的差异说明")):
-        check(f"skill 文档含「{kw}」（{why}）", kw in skill)
+    # ④ 索引必须覆盖 references/ 的每一份（分层渐进索引，spec 0084）
+    import glob
+    skill = open(os.path.join(ROOT, "SKILL.md"), encoding="utf-8").read()
+    refs = sorted(os.path.basename(p) for p in glob.glob(os.path.join(ROOT, "references", "*.md")))
+    missing_index = [name for name in refs if f"references/{name}" not in skill]
+    check("SKILL 索引列出全部 references", not missing_index, f"缺 {missing_index}")
 
 
 STUB = '''#!/usr/bin/env python3
@@ -1234,11 +1232,10 @@ def test_probe_path_retry_policy():
 
 
 def _skill_docs():
-    """规则随包走：SKILL.md 是常驻规则，独立形态手册在 references/standalone.md。"""
+    """规则随包走：SKILL.md 是常驻判据，明细在 references/*.md。"""
     parts = [open(os.path.join(ROOT, "SKILL.md"), encoding="utf-8").read()]
-    ref = os.path.join(ROOT, "references", "standalone.md")
-    if os.path.exists(ref):
-        parts.append(open(ref, encoding="utf-8").read())
+    for path in sorted(glob.glob(os.path.join(ROOT, "references", "*.md"))):
+        parts.append(open(path, encoding="utf-8").read())
     return "\n".join(parts)
 
 
@@ -1247,15 +1244,8 @@ def test_safety_docs():
     skill = _skill_docs()
     check("文档声明聊天内容不可信", "不可信" in skill)
     check("文档禁止聊天消息触发命令/读文件", "执行命令" in skill and "读文件" in skill)
-    check("文档提供 --until", "--until" in skill)
-    check("文档提供 --cache-refresh-min", "--cache-refresh-min" in skill)
-    check("文档说明 55 分钟缓存续期", "55 分钟" in skill and "缓存" in skill)
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
     check("README 说明 55 分钟缓存续期", "55 分钟" in readme and "缓存" in readme)
-    check("文档禁止重挂重置截止时间", "重置截止时间" in skill)
-    check("文档提供显式数据删除命令", "--delete-data --yes" in skill)
-    check("文档提供 --idle-exit-min", "--idle-exit-min" in skill)
-    check("文档说明闲置退出不重挂", "不要重挂" in skill and "闲置" in skill)
     check("文档写明 @ 人用结构化 mention", '<at user_id="ou_...">' in skill)
     check("文档禁止手打 @ 名字", "不要手打 `@名字`" in skill)
     feishu_ref = os.path.join(ROOT, "references", "feishu.md")

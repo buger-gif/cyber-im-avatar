@@ -1,7 +1,6 @@
 # 飞书平台指南（lark-cli）
 
-> 出问题先看 [troubleshooting.md](troubleshooting.md)（分诊表 + §A 版本漂移 / §B 授权到期 / §C 字段漂移），
-> 或直接 `python3 scripts/doctor.py feishu`。
+> 出问题先看 [troubleshooting.md](troubleshooting.md)（分诊表 + §A 版本漂移 / §B 授权到期 / §C 字段漂移）。
 
 > 本 skill 里实测最完整的一条线：命令、字段、翻页、搜人都是真跑过的。
 
@@ -118,8 +117,7 @@ lark-cli im +messages-send --chat-id oc_xxx --as user --content \
 
 ## sender / chat-id 从哪拿
 
-- **推荐**：`contact +search-user --query "名字"` 一次拿到 `open_id` 和 `p2p_chat_id`，
-  再用 `bootstrap.py --find feishu "名字"` 自动登记别名。
+- **推荐**：`contact +search-user --query "名字"` 一次拿到 `open_id` 和 `p2p_chat_id`。
 - 群：`im +chat-search --query "群名"`。
 - 兜底：拉一轮历史，从消息里的 `sender.id` 取。
 
@@ -155,8 +153,4 @@ lark-cli im +messages-send --chat-id oc_xxx --as user --content \
 
 ## 坑位
 
-监听 / 重挂 / 退出码相关的坑只适用于独立形态；DSH 壳内没有监听进程，不用重挂。
-
-1. （仅独立形态）监听进程随 agent 会话存活；会话重启要重挂。`--init latest` 以当前最新为水位，不回溯存量。
-2. （仅独立形态）退出码 2 且报"连续 5 轮拉取失败"时，先查 `lark-cli auth status`。
-3. 长文本回复走临时文件：`--text "$(cat /tmp/reply.txt)"`。
+1. 长文本回复走临时文件：`--text "$(cat /tmp/reply.txt)"`。

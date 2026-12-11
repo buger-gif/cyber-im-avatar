@@ -20,6 +20,8 @@ import { fileURLToPath } from "node:url";
 import { installReasoningGuard } from "./guard.js";
 import { requestAuthorized } from "./panel-auth.js";
 import { registerSessionLink, setSessionLinkController } from "./session-link.js";
+import { watchTaskReports } from "./workspace-report.js";
+import { registerWorkspaceTools } from "./workspace-tool.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PREFIX = "/plugins/im-standin";
@@ -460,6 +462,10 @@ function mount(ctx) {
       try {
         toolCtx.effect(() => toolCtx.tools.register(WATCH_TOOL));
         toolCtx.effect(() => registerSessionLink(toolCtx.tools));
+        // 跨工作区任务会话（spec 0083）：工具执行时才 boot，入口模块仍然只做注册。
+        toolCtx.effect(() => registerWorkspaceTools(toolCtx.tools, () => boot()));
+        // 任务会话回报兜底（spec 0085）：订阅 session/event，任务会话没回报就补提醒。
+        toolCtx.effect(() => watchTaskReports(ctx, () => boot()));
       } catch (e) {
         console.warn(LOG, "tool registration failed:", e && e.message);
       }

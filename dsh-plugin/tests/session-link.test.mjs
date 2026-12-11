@@ -94,7 +94,9 @@ test("session_send steers a running target and wakes an idle one", async () => {
     senderSessionId: "session-a",
   });
   assert.match(message.content[0].text, /先别提交，等周敏发完/);
-  assert.match(message.content[0].text, /不是本人指令/);
+  assert.doesNotMatch(message.content[0].text, /不是本人指令/);
+  assert.match(message.content[0].text, /本人原话以原消息为准/);
+  assert.match(message.content[0].text, /先在本会话核实再执行/);
   assert.match(message.content[0].text, /session-a/);
 
   const idle = fakeAgent("session-c", "idle");

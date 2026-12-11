@@ -91,7 +91,11 @@ token 用 `randomBytes(24)` 在进程启动时生成，经 `webserver/index-inje
 | `lib/im.js` | 平台适配（拉列表 / 拉消息 / 发消息 / 搜索 / 身份） | 调度策略 |
 | `lib/turns.js` | live turn 状态机、append-only prompt、会话权限、取消 | 平台命令行细节、画像内容 |
 | `lib/session-link.js` | 宿主全局注册 `session_list` / `session_send`：同宿主会话互发（来源标 `agent-message`，正文写明不是本人指令）、60 秒 10 条限流、投递审计 | 读取消息正文、替本人对外发言 |
+| `lib/workspace-tool.js` | 宿主全局注册 `workspace_list` / `workspace_open`：列已登记工作区、让值守会话在目标工作区开任务会话并投递简报、10 分钟 5 次限流、审计（不记正文） | 判断该不该跨 / 本人同不同意、直接改目标工作区 |
+| `lib/workspace-report.js` | 任务会话「待回报」登记（只在内存）、任务会话 `turn/end` 或 2 小时超时给值守会话补一条 `【跨工作区任务未回报】`、审计 `report_missing`（不记正文） | 判断任务结论、收藏登记做账本 |
 | `lib/profiles.js` / `workspaces.js` / `sessions.js` | 画像（单聊一份人物档案、群两层）、旧私聊工作本整文件搬迁、DSH 工作区只读适配、会话路径换算 | 轮询 |
 
 依赖方向是单向的：`app → poller → {state, im, turns}`；`turns → profiles/workspaces`；
-`index → session-link → 宿主 sessionController`（工具面，不经 `app`）。反向引用一律不许。
+`index → session-link / workspace-tool / workspace-report → 宿主 sessionController`；
+`workspace-tool` 另读 `app.state` 判绑定、走 `workspaceRegistry` 建会话，开完会话登记待回报；
+`session-link` 成功投递后清登记。反向引用一律不许。

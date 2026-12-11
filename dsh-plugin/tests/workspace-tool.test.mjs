@@ -1,0 +1,241 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+// workspaces.js 在导入时读 DSH_HOME，先改环境再动态载入被测模块。
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "workspace-tool-"));
+process.env.IM_STANDIN_DIR = TMP;
+process.env.DSH_HOME = path.join(TMP, "dsh");
+fs.mkdirSync(path.join(process.env.DSH_HOME, "storages"), { recursive: true });
+const ROOT = path.join(TMP, "ws");
+fs.mkdirSync(ROOT, { recursive: true });
+
+const {
+  WORKSPACE_LIST_TOOL,
+  WORKSPACE_OPEN_TOOL,
+  registerWorkspaceTools,
+  resolveWorkspaceRow,
+} = await import("../lib/workspace-tool.js");
+const { pendingCount, _reset: resetPending } = await import("../lib/workspace-report.js");
+
+function mkdir(name) {
+  const p = path.join(ROOT, name);
+  fs.mkdirSync(p, { recursive: true });
+  return fs.realpathSync(p);
+}
+
+function row(id, title, dir, exists = true) {
+  return {
+    id,
+    title,
+    path: dir,
+    sessionIds: [],
+    async status() { return exists ? "ok" : "missing-dir"; },
+  };
+}
+
+function fakeController() {
+  const agent = {
+    id: "session-task",
+    status: "idle",
+    session: { header: { cwd: "" } },
+    steered: [],
+    steer(message) { this.steered.push(message); },
+  };
+  return {
+    agent,
+    created: [],
+    async create(req) { this.created.push(req); return { sessionId: "session-task" }; },
+    async resolveAgent(id) {
+      return id === "session-task" ? { agent } : { error: { code: "not-found" } };
+    },
+  };
+}
+
+const DUTY = {
+  platform: "feishu",
+  chat_id: "oc_duty",
+  name: "客户群",
+  kind: "group",
+  dsh_session: "session-duty",
+};
+
+function setup({ rows, controller = fakeController(), chat = DUTY } = {}) {
+  const app = {
+    state: { listChats: () => [chat] },
+    turns: {
+      registry: {
+        list: () => rows,
+        resolveByPath: async (p) => rows.find((w) => w.path === p),
+      },
+      sessionController: controller,
+    },
+  };
+  const registered = [];
+  registerWorkspaceTools({
+    register(tool) { registered.push(tool); return () => {}; },
+  }, async () => app);
+  return { app, controller, registered };
+}
+
+const exec = (id, cwd = "/elsewhere") => ({ agent: { id, session: { header: { cwd } } } });
+
+function auditRows() {
+  const file = path.join(TMP, "logs", "workspace.jsonl");
+  try {
+    return fs.readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse);
+  } catch {
+    return [];
+  }
+}
+
+test("workspace_list reports registered workspaces and the current one", async () => {
+  const alpha = mkdir("alpha");
+  const beta = mkdir("beta");
+  setup({ rows: [row("w1", "alpha", alpha), row("w2", "beta", beta)] });
+
+  const res = await WORKSPACE_LIST_TOOL.execute({}, exec("session-somewhere", alpha));
+  assert.equal(res.ok, true);
+  assert.equal(res.current.registered, true);
+  assert.equal(res.current.title, "alpha");
+  assert.equal(res.workspaces.length, 2);
+  assert.deepEqual(res.workspaces.map((w) => w.title), ["alpha", "beta"]);
+  assert.equal(res.truncated, false);
+
+  const blocks = WORKSPACE_LIST_TOOL.output.render({}, res);
+  assert.ok(Array.isArray(blocks));
+  assert.equal(blocks[0].type, "text");
+  assert.equal(blocks[0].text.split("\n")[0], `当前会话工作区：alpha（${alpha}）`);
+  assert.doesNotMatch(blocks[0].text, /undefined/);
+});
+
+test("workspace_open creates a task session and steers the brief", async () => {
+  resetPending();
+  const proj = mkdir("project");
+  const { controller } = setup({ rows: [row("w1", "project", proj)] });
+
+  const res = await WORKSPACE_OPEN_TOOL.execute(
+    { workspace: "project", task: "把登录页的文案改掉，跑一次单测" },
+    exec("session-duty", "/some/other/dir"),
+  );
+  assert.equal(res.ok, true);
+  assert.equal(res.session_id, "session-task");
+  assert.equal(pendingCount(), 1, "开完任务会话要登记「待回报」");
+  assert.equal(res.workspace.path, proj);
+  assert.equal(res.cross_workspace, true);
+  assert.equal(controller.created[0].workspaceId, "w1");
+  assert.equal(controller.agent.steered.length, 1);
+
+  const message = controller.agent.steered[0];
+  const text = message.content[0].text;
+  assert.equal(message.source.kind, "agent-message");
+  assert.equal(message.source.senderSessionId, "session-duty");
+  assert.match(text, /把登录页的文案改掉/);
+  assert.match(text, /只改这个工作区/);
+  assert.match(text, /session_send/);
+  assert.match(text, /oc_duty/, "任务消息要带上值守会话");
+
+  const blocks = WORKSPACE_OPEN_TOOL.output.render({}, res);
+  assert.ok(Array.isArray(blocks));
+  assert.match(blocks[0].text, /已开任务会话/);
+
+  const rows = auditRows();
+  assert.ok(rows.some((r) => r.ok === true && r.workspace_id === "w1"));
+  assert.ok(!JSON.stringify(rows).includes("把登录页的文案改掉"), "审计不记任务正文");
+});
+
+test("workspace_open resolves by absolute path and rejects a non-duty caller", async () => {
+  const proj = mkdir("by-path");
+  const { controller } = setup({ rows: [row("w9", "by-path", proj)] });
+
+  const res = await WORKSPACE_OPEN_TOOL.execute(
+    { workspace: proj, task: "改个配置" },
+    exec("session-duty", "/elsewhere"),
+  );
+  assert.equal(res.ok, true);
+  assert.equal(controller.created[0].workspaceId, "w9");
+
+  const other = fakeController();
+  setup({ rows: [row("w9", "by-path", proj)], controller: other });
+  const refused = await WORKSPACE_OPEN_TOOL.execute(
+    { workspace: "by-path", task: "改个配置" },
+    exec("session-not-duty"),
+  );
+  assert.equal(refused.ok, false);
+  assert.equal(refused.reason, "not_bound");
+  assert.equal(other.created.length, 0);
+});
+
+test("workspace_open refuses ambiguous, unregistered, missing and oversized requests", async () => {
+  const a = mkdir("dup-a");
+  const b = mkdir("dup-b");
+  const gone = mkdir("gone");
+  const controller = fakeController();
+  setup({
+    rows: [row("w1", "dup", a), row("w2", "dup", b), row("w3", "gone", gone, false)],
+    controller,
+  });
+
+  let res = await WORKSPACE_OPEN_TOOL.execute(
+    { workspace: "dup", task: "t" }, exec("session-duty"),
+  );
+  assert.equal(res.reason, "ambiguous");
+  assert.equal(res.candidates.length, 2);
+
+  res = await WORKSPACE_OPEN_TOOL.execute(
+    { workspace: "没有这个", task: "t" }, exec("session-duty"),
+  );
+  assert.equal(res.reason, "not_registered");
+
+  res = await WORKSPACE_OPEN_TOOL.execute(
+    { workspace: "gone", task: "t" }, exec("session-duty"),
+  );
+  assert.equal(res.reason, "missing");
+
+  res = await WORKSPACE_OPEN_TOOL.execute(
+    { workspace: "dup", task: "x".repeat(4001) }, exec("session-duty"),
+  );
+  assert.equal(res.reason, "too_long");
+
+  assert.equal(controller.created.length, 0, "拒绝时不创建会话");
+});
+
+test("workspace_open rate limits the same duty session", async () => {
+  const proj = mkdir("rate");
+  const controller = fakeController();
+  setup({
+    rows: [row("w1", "rate", proj)],
+    controller,
+    chat: { ...DUTY, dsh_session: "session-rate" },
+  });
+
+  for (let i = 0; i < 5; i += 1) {
+    const ok = await WORKSPACE_OPEN_TOOL.execute(
+      { workspace: "rate", task: `第 ${i} 件` }, exec("session-rate"),
+    );
+    assert.equal(ok.ok, true);
+  }
+  const sixth = await WORKSPACE_OPEN_TOOL.execute(
+    { workspace: "rate", task: "第 6 件" }, exec("session-rate"),
+  );
+  assert.equal(sixth.reason, "rate_limited");
+  assert.equal(controller.created.length, 5);
+});
+
+test("resolveWorkspaceRow prefers exact id/title and never guesses", () => {
+  const rows = [
+    { id: "a", title: "Alpha", path: "/w/alpha" },
+    { id: "b", title: "Beta", path: "/w/beta" },
+    { id: "c", title: "Beta", path: "/w/beta-2" },
+  ];
+  assert.equal(resolveWorkspaceRow(rows, "a").workspace.id, "a");
+  assert.equal(resolveWorkspaceRow(rows, "Alpha").workspace.id, "a");
+  assert.equal(resolveWorkspaceRow(rows, "beta").ok, false);
+  assert.equal(resolveWorkspaceRow(rows, "beta").reason, "ambiguous");
+  assert.equal(resolveWorkspaceRow(rows, "zzz").reason, "not_registered");
+  assert.equal(resolveWorkspaceRow(rows, "").reason, "bad_request");
+  // 绝对路径不退回标题子串：不存在的目录直接 not_registered，不撞到同名 Alpha。
+  assert.equal(resolveWorkspaceRow(rows, "/w/Alpha").reason, "not_registered");
+});

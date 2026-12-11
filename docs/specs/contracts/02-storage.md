@@ -198,6 +198,31 @@
 时间；`label` 是发送方显示名（可空，去换行、截 40 字）；`chars` 是正文长度。投递失败不记；
 审计写失败不影响投递。**无轮转**（当前每次调用一行，出现积压再补按大小轮转）。
 
+## 跨工作区任务审计
+
+`logs/workspace.jsonl`（目录 700、文件 600）：JSON Lines，**无轮转**。`workspace_open` 每次
+调用（成功与确定性拒绝都记）一行；任务会话没回报、插件补提醒时再记一行
+`event: "report_missing"`。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `at` | string | ISO 时间 |
+| `event` | string | 仅兜底提醒行：`report_missing` |
+| `sender_session_id` | string | 调用方（值守会话）id（`workspace_open` 行） |
+| `duty_session_id` | string | 同上（兜底提醒行） |
+| `workspace_query` | string | 工作区参数原文（`workspace_open` 行） |
+| `workspace_id` / `workspace_path` | string | 解析出的工作区；解析失败只留 `workspace_path` |
+| `target_session_id` | string | 新建的任务会话 id（失败时为空） |
+| `chars` | number | 简报字数 |
+| `cross_workspace` | boolean | 目标路径是否不同于调用方 cwd |
+| `delivery` | string | `steer` / `wake`（成功行） |
+| `trigger` | string | 兜底提醒触发：`turn_end` / `timeout` |
+| `turn_kind` | string | 触发提醒那一轮的结束原因（`completed` / `error` / …） |
+| `ok` | boolean | 本次操作是否成功 |
+| `reason` / `detail` | string | 失败原因码 / 截断后的宿主错误（成功为空） |
+
+**不写简报正文、不写提醒正文**；审计写失败不影响建会话与提醒。
+
 ## 迁移规矩
 
 `node scripts/migrate-state.mjs` 把旧 `panel.db` 的 chats + 每会话最新 10 条消息 + `panel.json`

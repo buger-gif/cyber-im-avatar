@@ -32,14 +32,16 @@
 值班时只显示冲突，不会开第二个会话。真正拉起新值班时，它会在该会话回一句可配置的回执
 （默认「24 小时agent值班上线， @ 我即可触发服务」），群聊 / 私聊都发。
 
-## 两种形态
+## 形态：DSH 插件（推荐）
 
-同一个仓库提供两种用法，共用飞书 / 企微 / 钉钉的 CLI 登录态：
+常驻 DSH 侧边栏，轮询、值守实例、手动发送与体检都在插件里；命中后唤醒一个真 DSH 会话，
+由 agent 自己调 CLI、调研、回复。同一个仓库保留**旧版 Skill 脚本形态**（仓库根目录
+`scripts/` 的监听引擎），新装建议直接用插件；`SKILL.md` 现在只按 DSH 壳内写。
 
 | 形态 | 位置 | 适合 |
 | --- | --- | --- |
-| Skill | 仓库根目录（`SKILL.md` + `scripts/`） | 挂在 Claude Code / WorkBuddy 里，agent 被消息唤醒后自己跑完整闭环 |
-| DSH 插件 | [`dsh-plugin/`](dsh-plugin/) | 想要一个常驻壳：侧边栏席位、值守实例、手动发送；命中后同样唤醒一个真 DSH 会话，由 agent 自己调 CLI、调研、回复 |
+| DSH 插件（推荐） | [`dsh-plugin/`](dsh-plugin/) | 想要常驻壳：侧边栏席位、值守实例、手动发送 |
+| Skill（旧版） | 仓库根目录（`scripts/` 监听引擎） | 已有仓库内脚本的独立监听用法；不再更新文档 |
 
 > 插件壳默认启用 **飞书 / 企业微信**；钉钉是第三个平台，默认不启用——没装 `dws` 的机器
 > 不会每轮白跑授权检查。在「体检」页点钉钉卡片的「启用」即可纳入轮询与唤醒。
@@ -119,7 +121,8 @@ dsh web    # 侧边栏底部出现「IM 值守」
 
 ## 安装
 
-需要 Python 3.9+；运行时只用标准库。把公开仓库安装到用户级 skill 目录：
+**新装先看上面的 DSH 插件**；下面是从仓库直接跑的旧版 Skill 脚本形态。需要 Python 3.9+，
+运行时只用标准库。把公开仓库安装到用户级 skill 目录：
 
 ```bash
 # 装到你所用 agent 的 skills 目录（下面以 Claude Code 为例）
@@ -146,7 +149,7 @@ UNTIL=$(python3 -c 'import time; print(int(time.time() + 1800))')
 python3 scripts/feishu_listen_cli.py --chat-id oc_xxx --sender ou_yyy --until "$UNTIL"
 ```
 
-命中时退出码 `0`，stdout 一行 JSON；其余退出码与重挂规则见 [references/standalone.md](references/standalone.md) §标准闭环。
+命中时退出码 `0`，stdout 一行 JSON；其余退出码与重挂规则见仓库 `scripts/`（旧版独立形态）。
 临时值守命中后重挂要沿用同一个 `--until`，不要重新计算或重置截止时间。
 
 ## 三平台差异（一句话版）
@@ -222,7 +225,7 @@ python3 scripts/reauth.py feishu        # bot 直接给你发一张「一键续�
   要加必须 `--add` + `--allow-add`
 
 完整标准（必需清单、三种边界情况、企微/钉钉为什么没有 scope）写在
-**references/standalone.md → 权限标准**。自查：
+**旧版脚本形态的权限标准见 `scripts/`**。自查：
 
 ```bash
 python3 scripts/reauth.py feishu --show-scope   # 本次申请几项 / 新增几项（应为 0）

@@ -1160,12 +1160,15 @@ export class Poller {
     const names = this.selfNames(platform);
     // 本人 @ 自己 = 对替身说话（spec 0029 / 0039）。它不是"已经回复了对面"，
     // 不该参与 selfEpoch——否则会把自己刚下指令时对面还没处理的 @ 吞掉。
+    // 跨工作区确认请求（spec 0083）是 agent 以本人身份 @ 本人发的：带固定标记时
+    // 记 out，不算指令，也不能把同批更早的待回标成已回。
+    const isCrossAsk = (m) => String(m.content || "").includes(workspaces.CROSS_ASK_MARK);
     const isCmdMsg = (m) => this.isSelf(platform, m.sender_id) &&
-      isMention(m, selfIds, names);
+      isMention(m, selfIds, names) && !isCrossAsk(m);
     const progressIds = new Set((chat.progress?.ids || []).map(String));
     const selfEpoch = Math.max(0, ...messages
       .filter((m) => this.isSelf(platform, m.sender_id) && !isCmdMsg(m) &&
-        !progressIds.has(String(m.msg_id)))
+        !isCrossAsk(m) && !progressIds.has(String(m.msg_id)))
       .map((m) => Number(m.ts_epoch) || 0));
     // 水位只用于展示与旧数据兼容；「新不新」由 seen 环回答（spec 0065）。
     let best = null;

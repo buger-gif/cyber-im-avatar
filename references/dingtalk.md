@@ -3,8 +3,7 @@
 > DSH 插件壳支持钉钉（`dws`）：默认不启用，体检页启用后才轮询 / 唤醒。
 > 适配层按 **v1.0.70** 写；低于此版本 `whoami()` 会直接报「版本过低」并暂停该平台。
 >
-> 出问题先看 [troubleshooting.md](troubleshooting.md)（§B 未登录最常见），
-> 或 `dws doctor --json` / `python3 scripts/doctor.py dingtalk`。
+> 出问题先看 [troubleshooting.md](troubleshooting.md)（§B 未登录最常见）。
 
 ## 验证情况与风险
 
@@ -102,8 +101,7 @@
 
 ```bash
 dws auth login
-python3 scripts/bootstrap.py --probe dingtalk --user-id <userId>
-python3 scripts/bootstrap.py --selftest dingtalk <userId>
+dws chat +chat-messages --user <userId> --limit 5   # 先看一次真实返回
 ```
 
 字段或命令变了，写 `~/.im-standin/env.json`：
@@ -113,11 +111,10 @@ python3 scripts/bootstrap.py --selftest dingtalk <userId>
                                "f_items": [["messages"]] } } }
 ```
 
-## 事件式监听
+## 为什么不用常驻事件流
 
-`dws event +listen-im` 是常驻事件流。本 skill 不用它：常驻进程不返回，无法
-「命中即退出 → agent 处理 → 重挂」，与单发唤醒模型冲突。账号流改用
-`+search-msg --chat-id` 按值守会话收窄，截断时用 `+at-me` 兜 @。
+`dws event +listen-im` 是常驻事件流；插件按账号级消息流 / 搜索拉取，不需要常驻进程。
+账号流用 `+search-msg --chat-id` 按值守会话收窄，截断时用 `+at-me` 兜 @。
 
 ## 值守分诊的能力缺口（spec 0040 / 0067）
 

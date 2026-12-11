@@ -5,17 +5,27 @@
 
 ## 更新时间
 
-2026-12-10 — 0081（插话不打断与子任务委派）、0082（跨会话消息）均已实现、未发版；当日按代码 /
-文档体系 / 用户文档三路审查整改，补齐 turn 事件字段与会话间投递审计契约、ADR 0023 与用户文档
-口径；`node --test` 555 绿、`python3 tests/run_tests.py` 217 通过、`bash scripts/gate.sh --quick`
-全绿。2026-12-11 实测三个 agent 工具的返回渲染不符合 DSH 契约（报
-`content.some is not a function`），已修 `output.render` 返回 ContentBlock[]，并在重启后的宿主复测通过（wake 路径），
-详见当日 log。最近发布仍是 0.35.0（0079，2026-12-09）。真机项见「挂账」。
+2026-12-11 — 0084（SKILL 分层与口径治理）已实施：`SKILL.md` 393→167 行，细则拆到
+`references/` 六份并加索引；删独立形态（`standalone.md` 与 skill 包脚本安装），统一投递边界 /
+自 @ 例外 / 读 vs 执行 / 术语；565 + 205 绿、quick gate 通过。同日 0083（跨工作区任务会话）
+已实现、未发版：`workspace_list` / `workspace_open`
+让值守会话在目标工作区开任务会话，IM 用 `【跨工作区待确认】` 自 @ 确认，poller 排除该标记；
+565 + 205 绿、`bash scripts/gate.sh --quick` 全绿，真机挂账。0081（插话不打断与子任务委派）、
+0082（跨会话消息）均实现未发版，当日审查整改补齐 turn 事件字段与会话间投递审计契约、ADR 0023
+与用户文档口径；2026-12-11 又修了三个 agent 工具 `output.render` 返回 ContentBlock[] 的契约
+bug，重启后复测 wake 路径通过，详见当日 log。同日晚补 0085（任务会话回报兜底）：任务会话
+`turn/end` 或建会话 2 小时仍没 `session_send` 回报时，插件给值守会话发一条自动提醒；576 + 205
+绿、quick gate 通过，真机挂账。同日又改 0086（跨会话消息口径去矛盾）：固定标注不再写
+「不是本人指令」，与正常的本人转达对齐。最近发布仍是 0.35.0（0079，2026-12-09）。
 
 ## 最近批次
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-11 | 跨会话消息口径去矛盾（0086，未发版）：`session_send` 固定标注删掉「不是本人指令」，改为标明来源 + 本人原话以原消息为准 + 高影响动作先核实；`references/shell.md` 补转述纪律（只写原话 / 时间 / 来源，不替本人写「已授权」）；投递机制 / 限流 / 审计不变；576 + 205 绿、quick gate 通过 | `dsh-plugin/lib/session-link.js`、`dsh-plugin/tests/session-link.test.mjs`、`references/shell.md`、`CHANGELOG.md` |
+| 2026-12-11 | 任务会话回报兜底（0085，未发版）：`workspace_open` 成功建会话后登记「待回报」，任务会话 `turn/end` 或建会话 2 小时仍没 `session_send` 回来时，给值守会话发一条 `【跨工作区任务未回报】`；一条登记只提醒一次、失败删登记，`logs/workspace.jsonl` 记 `report_missing` 不记正文；登记只在内存，插件重启即丢；576 + 205 绿、quick gate 通过 | `dsh-plugin/lib/{workspace-report,workspace-tool,session-link,index}.js`、`dsh-plugin/tests/{workspace-report,workspace-tool}.test.mjs`、`docs/specs/contracts/02-storage.md`、`docs/architecture/03-runtime.md`、`references/cross-workspace.md`、`docs/specs/archive/0085-任务会话回报兜底.md`、`CHANGELOG.md` |
+| 2026-12-11 | SKILL 分层与口径治理（0084，未发版）：`SKILL.md` 393→167，加「场景 → 读哪份」索引；记忆 / 日报 / 发言权 / 跨工作区 / 壳内机制 / 媒体拆到 `references/` 六份；删 `standalone.md` 与 skill 包脚本安装（skill 只服务 DSH 壳内）；统一自 @ 例外、投递边界、读 vs 执行、外部群与术语；565 + 205 绿 | `SKILL.md`、`references/{memory,digest,speech,shell,media,cross-workspace}.md`、`dsh-plugin/lib/{prompt,skill-install}.js`、`dsh-plugin/scripts/bundle-skill.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`tests/run_tests.py`、`docs/AGENTS.md`、`README.md`、`docs/specs/archive/0084-SKILL分层与口径治理.md`、`CHANGELOG.md` |
+| 2026-12-11 | 跨工作区任务会话（0083，未发版）：`workspace_list` / `workspace_open` 两个工具 + IM `【跨工作区待确认】` 确认门 + poller 排除标记；任务会话在目标工作区建、简报交接、`session_send` 回报；只有值守会话能开；不记批准状态、不加 state/路由/配置/载荷；565 + 217 绿、quick gate 通过 | `dsh-plugin/lib/{workspace-tool,index,poller}.js`、`dsh-plugin/tests/{workspace-tool,poller}.test.mjs`、`SKILL.md`、`dsh-plugin/README.md`、`docs/architecture/{01-shape,03-runtime}.md`、`docs/specs/archive/0083-跨工作区任务会话.md`、`docs/decisions/implemented/0024-跨工作区任务会话.md`、`CHANGELOG.md` |
 | 2026-12-11 | 工具结果渲染契约修复（0082 未发版补丁）：`im_watch` / `session_list` / `session_send` 的
 `output.render` 原先返回字符串，DSH 要求 `ContentBlock[]`，调用时报 `content.some is not a
 function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate 通过；宿主重启后真机复测
@@ -34,6 +44,25 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 
 ## 当前断点
 
+- **0086 已实施（未发版）**：`session_send` 的固定标注去掉「不是本人指令」——它和值守会话
+  正常的本人转达（「本人明确授权…」）自相矛盾，接收方要多花一轮判断信不信；改为「来自另一个
+  DSH 会话 · 同宿主、同一本人；本人原话以原消息为准；高影响动作先核实」。`references/shell.md`
+  补转述纪律：只写原话 + 时间 + 来源，不替本人写「已授权」，条件与停止条件写在一起。
+  投递机制 / 限流 / 审计不变；576 + 205 绿、quick gate 通过。
+- **0085 已实施（未发版）**：跨工作区任务会话的回报兜底——建会话后登记「待回报」，任务会话
+  `turn/end` 或建会话 2 小时仍没 `session_send` 回来时，给值守会话发一条
+  `【跨工作区任务未回报】`自动提醒；一条登记只提醒一次、投递失败删登记，审计
+  `logs/workspace.jsonl` 记 `report_missing` 不记正文；登记只在内存（不写 state），插件重启
+  即丢；576 + 205 绿、quick gate 通过；真机挂账。
+- **0084 已实施（未发版）**：`SKILL.md` 393→167 行，顶部「场景 → 读哪份」索引，细则拆到
+  `references/` 六份（记忆 / 日报 / 发言权 / 跨工作区 / 壳内机制 / 媒体）；删独立形态
+  `standalone.md` 与 skill 包脚本安装（仓库旧版脚本与测试保留，README 标旧版）；统一自 @
+  例外、投递边界、跨工作区读 vs 执行、外部群与「值守」术语；新增索引覆盖检查；565 + 205 绿。
+- **0083 已实现（未发版）**：跨工作区改代码不再改绑值守会话——值守会话调 `workspace_open`
+  在目标工作区开任务会话，简报交接、`session_send` 回报；跨区前先在 IM 发
+  `【跨工作区待确认】` @ 本人，本人 `@自己` 回「同意」才放行（poller 记 out、不进 selfEpoch）；
+  只有值守会话能开；不记批准状态、不加 state/路由/配置/载荷；565 + 217 绿、quick gate 通过；
+  真机挂账。
 - **审查整改（未发版，与 0081 / 0082 同批）**：三路审查（插件代码 / docs 体系 / 用户文档）发现的
   问题已全部处理——插话兜底按 `agent/inbox/claimed` 重置 180 秒计时、纯媒体消息不再被合并丢掉、
   子任务计数按 `runId` 在会话删除 / 重绑后仍能清干净、保温轮遇真实消息直接取消、进度卡
@@ -92,11 +121,16 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 13. **0072 真机（中优先）**：值守私聊与群里各发一条自 @ 指令，确认结论出现在该会话、没有 @ 自己；草稿审批档位下确认结论仍是草稿。
 14. **0073 真机（中优先）**：在 DSH 工具列表确认 `im_watch` 出现，并对一个已同步私聊说「把某人开成值班」，看实测回执；重名时先给候选。工具只开值班，不开场外发。
 15. **0078 真机（中优先）**：找一个人少、可刷屏的测试群：连发 2–3 条个人 @ 再刷 20 条闲聊，确认分诊候选仍含这些 @、不再判 ignore；在值守台决策前再补一条 @，确认下一轮清查能再次起 turn；另用企微群看 window 限制行、钉钉群看 `+at-me` 本地裁。会话数 60+ 时看 0079 单轮耗时与 `deferred`。
+16. **0083 真机（中优先）**：测试群发一条需要改别的项目的问题，确认收到带 `【跨工作区待确认】` 的请求；
+    回 `@自己`「同意」后目标工作区出现新会话并开工，完成后回报值守会话；顺带确认三个平台「本人 @ 自己」能渲染并通知。
+17. **0085 真机（中优先）**：让值守会话开一个任务会话，故意不回报地结束一轮，确认值守会话收到
+    `【跨工作区任务未回报】` 自动提醒、`logs/workspace.jsonl` 有 `report_missing` 行；回报后再结束
+    不再提醒；2 小时超时分支可临时把常量改小验。
 
 ## 下一步
 
 1. 等 awesome-dsh-plugin 描述更新 PR #18426 合并；评审要求改就推同一分支，不重开 PR。
-2. 用户重启宿主后验 0072 / 0073 / 0074 / 0075 / 0078 / 0081 / 0082 真机项，验完回填「挂账」。
+2. 用户重启宿主后验 0072 / 0073 / 0074 / 0075 / 0078 / 0081 / 0082 / 0083 / 0085 真机项，验完回填「挂账」。
 3. 等真实客户消息 / 媒体命中；只观察，不主动给真实客户或会话外的人发消息。
 4. 用户确认后清理历史待回；钉钉补真人闭环；补 0.5.0 屏蔽 UI 端到端截图。
 5. S3 机制（本地 skill 源优先 bundled、doctor 不校验 hash）待小提交，旧 `dist/` 打包前重建。

@@ -1,7 +1,7 @@
 /**
  * prompt.js — 拼值守载荷（开场 / 首轮唤醒 / 常规唤醒 / 心跳 / 值守台）。
  *
- * 只把本轮事实、口径变化与不可逆硬门写成行；规则正文归 SKILL.md，这里不复述。
+ * 只把本轮事实、口径变化与不可逆硬门写成行；规则正文归 SKILL.md / references/，这里不复述。
  * 纯函数：入参是普通对象，不读 state、不发消息；`turns.js` 单向依赖本文件。
  */
 import { MEDIA_LABELS } from "./im.js";
@@ -180,7 +180,7 @@ function formatMsgLine(m, mediaInfo = null, platform = "", dupNames = null, self
  */
 /**
  * 记忆文件行：群两层（会话工作本 + 人物档案），单聊只有对方的人物档案一份（spec 0035）。
- * 插件只给路径与归属，不读正文、不判断内容；怎么写归 SKILL.md §记忆文件。
+ * 插件只给路径与归属，不读正文、不判断内容；怎么写归 references/memory.md。
  */
 function memoryLine(bookPath, single = false) {
   if (!bookPath) return "";
@@ -289,7 +289,7 @@ function payloadNote(count) {
 const SEND_MODE_LABEL = { draft: "草稿审批", auto: "全自动" };
 
 const RUNTIME_LINE =
-  "运行形态：DSH 插件壳（插件负责监听/唤醒；不挂监听、不跑 listen_cli）。";
+  "运行形态：DSH 插件壳（插件负责监听 / 唤醒）。";
 
 const OPEN_NOTE = "开场轮：读上下文与记忆，按下面的默认值判断。";
 const START_OPEN_NOTE =
@@ -307,7 +307,7 @@ const HARD_GATE =
   "硬门：钱/合同/价格/付款/权限/凭据/公开发布、外部群/含外部成员、对外承诺、" +
   "接受风险/批准例外，以及参会/约见/电话/出差/面试/" +
   "培训/签字/拍板等需本人到场/拍板，不答应、不定时间、不自动发：" +
-  "回「收到，具体安排我确认后答复」记 P1；只回本会话，不拉群、拉人、转发、不发到别的会话，" +
+  "回「收到，具体安排我确认后答复」记 P1；只回本会话，不拉群、拉人、转发、不发到别的会话（IM），" +
   "本人批准才发；\n" +
   "非本人要求的生产应用改动只分析、记 P1，不动手；其余能查、能核、能测、能修（非生产问题）、能写的直接做掉。";
 
@@ -375,7 +375,7 @@ export const DELTAS = {
       if (!hasCmd) return [];
       if (!fresh && prev === true) return [];
       return ["本人（@自己）行是本人指令，不是客户消息：按它执行或回答，结论按发送方式回这个" +
-        " IM 会话；别 @ 本人、别为「收到」发言。"];
+        " IM 会话；别 @ 本人（跨工作区确认请求除外，见 skill）、别为「收到」发言。"];
     },
   },
   send_mode: {
@@ -593,7 +593,7 @@ export function buildDeskPrompt(chat, {
     sweep: "定期清查发现有人 @ 你", review: "试用复核", manual: "你让它判断",
   }[trig] || trig;
   const parts = ["（值守台，不是客户消息）"];
-  parts.push("你是值守台，不是群里的替身。只判断，不发消息、不拉历史、不运行 listen_cli。");
+  parts.push("你是值守台，不是群里的替身。只判断，不发消息、不拉历史。");
   parts.push(`值守台 · ${label} · ${name}`);
   parts.push("本轮是一次性判断：新会话、无历史；不要依赖上一轮或会话上下文。");
   parts.push(`chat_id：${chat?.chat_id || f.chat_id || ""}`);

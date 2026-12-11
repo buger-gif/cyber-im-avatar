@@ -50,6 +50,14 @@ poller 判定命中
   （解绑后立刻在值守中开新会话）、工作区漂移、会话丢失，或闲置超过 `2 × dsh.warm_min`
   （默认约 110 分钟）后的下一条消息，都会换新会话；旧会话留在侧边栏。显式工作区目录存在
   但未在 DSH 登记时，仍先尝试恢复旧会话。
+- **跨工作区任务会话**（spec 0083）：值守会话只有一个 cwd。要改别的项目时，由值守会话调
+  `workspace_open`，插件用 `sessionController.create({workspaceId})` 在目标工作区新开一个
+  普通 DSH 会话，`steer` 一条带任务简报的 `agent-message`（来源标值守会话）；不注入值守
+  载荷、不改 `chats[].dsh_session`，做完由任务会话用 `session_send` 回报。只有
+  `chats[].dsh_session` 等于调用方 session 时才允许开（任务会话不能再套）；插件不记录批准
+  状态，批准由 `SKILL.md` 与 `references/cross-workspace.md` 约束，审计落 `logs/workspace.jsonl`。
+  任务会话一轮结束仍没 `session_send` 回来时，`workspace-report.js` 订阅 `session/event`
+  补一条自动提醒（spec 0085）；登记只在内存里，插件重启即丢。
 - 每段连续闲置最多一次「值守心跳」：闲置达到 `dsh.warm_min`（默认 55 分钟）时，轮询器在
   已绑定会话里续上下文缓存，并让 agent 按 skill 规则整理载荷列出的记忆文件（单聊一份人物
   档案；群工作本 + 最多 3 份档案），不扫目录。再过一个 `warm_min` 仍无真实消息就不再保温，
@@ -179,6 +187,14 @@ CLI 脱敏原文写宿主 stdout；正文与凭据不进日志。
 `session_list` / `session_send`，投递走 `Agent.steer`（目标空闲时直接起一轮，返回的
 `delivery` 区分 `steer` / `wake`）；审计只记来源 / 目标 / 显示名 / 字符数
 （`~/.im-standin/logs/session-link.jsonl`，见 `docs/specs/contracts/02-storage.md §会话间投递审计`）。
+
+跨工作区任务会话同理：`dsh-plugin/lib/workspace-tool.js` 注册 `workspace_list` /
+`workspace_open`；`workspace_open` 先判调用方是值守会话（`chats[].dsh_session`），再用
+`sessionController.create({workspaceId})` 在目标工作区建普通会话并 `steer` 一条
+`agent-message` 简报，不注入值守载荷、不改绑定；审计 `logs/workspace.jsonl`（不记正文）。
+回报兜底在 `dsh-plugin/lib/workspace-report.js`：建会话登记「待回报」，任务会话 `turn/end`
+或建会话 2 小时仍没回报时给值守会话发一条 `【跨工作区任务未回报】`，一条登记只提醒一次，
+契约见 `docs/specs/contracts/02-storage.md §跨工作区任务审计`。
 
 ## 升级
 

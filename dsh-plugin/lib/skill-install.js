@@ -4,7 +4,7 @@
  * 插件驱动会话靠 `/cyber-im-avatar` 自动注入 skill；用户不必再单独 clone 一份。
  * 只安装“不存在”或“由本插件管理”的目录：已有手装副本不覆盖，只打一行日志。
  * 发布包里的 `skill/` 由 scripts/bundle-skill.mjs 在 prepack 生成；本地 link
- * 安装则直接读仓库根目录的 SKILL.md / references / scripts。
+ * 安装则直接读仓库根目录的 SKILL.md / references。（skill 只服务 DSH 壳内，不装独立形态脚本。）
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -18,10 +18,6 @@ const REPO_ROOT = join(PLUGIN_ROOT, "..");
 const SKILL = "cyber-im-avatar";
 const MARK = ".installed-by-dsh-cyber-im-avatar.json";
 const SKIP = /__pycache__|\.pyc$|\.DS_Store$/;
-const SCRIPTS = [
-  "bootstrap.py", "data_guard.py", "doctor.py", "reauth.py", "listen_core.py",
-  "feishu_listen_cli.py", "wecom_listen_cli.py", "dingtalk_listen_cli.py",
-];
 
 function version() {
   try {
@@ -49,11 +45,6 @@ function copyInto(src, dest) {
   cpSync(join(src.dir, "SKILL.md"), join(dest, "SKILL.md"));
   cpSync(join(src.dir, "references"), join(dest, "references"),
          { recursive: true, filter: (p) => !SKIP.test(p) });
-  mkdirSync(join(dest, "scripts"), { recursive: true });
-  for (const name of SCRIPTS) {
-    const from = join(src.dir, "scripts", name);
-    if (existsSync(from)) cpSync(from, join(dest, "scripts", name));
-  }
 }
 
 function sourceFiles(src) {
@@ -75,10 +66,6 @@ function sourceFiles(src) {
   const skill = join(src.dir, "SKILL.md");
   if (existsSync(skill)) out.push({ file: skill, rel: "SKILL.md" });
   walk(src.dir, join(src.dir, "references"));
-  for (const name of SCRIPTS) {
-    const p = join(src.dir, "scripts", name);
-    if (existsSync(p)) out.push({ file: p, rel: `scripts/${name}` });
-  }
   return out;
 }
 

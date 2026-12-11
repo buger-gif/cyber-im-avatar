@@ -699,6 +699,39 @@ test("self-@ in an all-mode group wakes immediately, bypassing the merge window"
   assert.ok(chat.last_wake_at > 0);
 });
 
+test("cross-workspace ask is out, does not wake, and does not swallow pending", async () => {
+  const { state, poller, adapter, turns } = setup();
+  const chat = state.ensureChat("feishu", "oc_cmd_ask", { name: "客户", kind: "p2p" });
+  chat.watching = true;
+  adapter.messages = [msg("q1", 12010)];
+  await poller.pollChat("feishu", "oc_cmd_ask");
+
+  // agent 以本人身份 @ 本人发确认请求：带固定标记 → out，不算指令。
+  adapter.messages = [
+    msg("q2", 12030, { sender_id: "ou_me", sender_name: "我",
+      content: "@我 【跨工作区待确认】要改示例项目，回 @我 同意" }),
+    msg("q3", 12020, { content: "对方的新消息" }),
+    msg("q1", 12010),
+  ];
+  const r = await poller.pollChat("feishu", "oc_cmd_ask", { force: true });
+  const ask = chat.recent.find((m) => m.msg_id === "q2");
+  assert.equal(ask.kind, "out");
+  assert.equal(r.woke, true, "对方那条照常唤醒");
+  assert.deepEqual(turns.wakes.at(-1).opts.batch.map((m) => m.msg_id), ["q3"]);
+
+  // 不带标记的本人 @ 自己仍是指令（回归）。
+  adapter.messages = [
+    msg("q4", 12040, { sender_id: "ou_me", sender_name: "我", content: "@我 同意" }),
+    msg("q3", 12020, { content: "对方的新消息" }),
+    msg("q2", 12030, { sender_id: "ou_me", sender_name: "我",
+      content: "@我 【跨工作区待确认】要改示例项目，回 @我 同意" }),
+    msg("q1", 12010),
+  ];
+  const r2 = await poller.pollChat("feishu", "oc_cmd_ask", { force: true });
+  assert.equal(r2.woke, true);
+  assert.equal(chat.recent.find((m) => m.msg_id === "q4").kind, "cmd");
+});
+
 test("a group command does not swallow a pending counterpart mention", async () => {
   const { state, poller, adapter, turns } = setup();
   const chat = state.ensureChat("feishu", "oc_cmd_gkeep", { name: "群", kind: "group" });

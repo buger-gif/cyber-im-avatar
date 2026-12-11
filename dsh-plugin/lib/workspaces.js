@@ -11,6 +11,13 @@ import path from "node:path";
 const DSH_HOME = process.env.DSH_HOME || path.join(os.homedir(), ".dsh");
 const STORAGE = path.join(DSH_HOME, "storages", "workspace.json");
 
+/**
+ * 跨工作区确认请求的固定标记（spec 0083）。
+ * agent 在本 IM 会话里「@ 本人」发确认请求时必须带上它；poller 据此把这条
+ * 自己发的消息记 out，而不是当成本人指令唤醒自己。
+ */
+export const CROSS_ASK_MARK = "【跨工作区待确认】";
+
 function loadStorage() {
   try {
     return JSON.parse(fs.readFileSync(STORAGE, "utf8"));

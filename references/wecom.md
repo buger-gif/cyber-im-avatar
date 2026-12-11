@@ -1,11 +1,10 @@
 # 企业微信平台指南（wecom-cli / @wecom/cli）
 
-> 出问题先看 [troubleshooting.md](troubleshooting.md)（尤其 §A 版本漂移、§B 授权、§D 时间窗），
-> 或 `python3 scripts/doctor.py wecom`。企微**没有** `doctor` 子命令。
+> 出问题先看 [troubleshooting.md](troubleshooting.md)（尤其 §A 版本漂移、§B 授权、§D 时间窗）。
 >
 > 适配层按 **v1.3.4** 写，低于此版本 `whoami()` 会直接报「版本过低」并暂停该平台；
 > 先 `npm install -g @wecom/cli`。下面除授权外均按 1.3.4 的 `--help` / `--schema` 核对，
-> 真机字段仍可能因组织权限不同，首次接入请用 `bootstrap.py --probe wecom` 看原始返回。
+> 真机字段仍可能因组织权限不同，首次接入请先拉一次真实返回看字段。
 
 ## 验证情况与风险
 
@@ -93,8 +92,7 @@ schema 不同；如果发送实际是机器人身份，自动回复可能以机�
 ## 校准流程
 
 ```bash
-python3 scripts/bootstrap.py --probe wecom --user-id <对方userid>   # 看真实返回
-python3 scripts/bootstrap.py --selftest wecom <对方userid>          # 3 秒自检
+wecom-cli chat messages list --user <对方userid> --limit 5   # 先看一次真实返回
 ```
 
 字段或命令变了，写 `~/.im-standin/env.json`：
