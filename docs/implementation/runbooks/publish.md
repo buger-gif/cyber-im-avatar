@@ -144,7 +144,11 @@ bypass-2FA token 从 2027-01 起只能"暂存发布"。
 ```bash
 cd dsh-plugin
 
-# 0) 改过 web/panel.js 就必须重建浏览器半
+# 0) 定版：CHANGELOG 的「未发布」改成 `## X.Y.Z — 日期`，PROGRESS / 当日 log /
+#    归档发布态同步；然后跑全量 gate（不是 --quick）
+bash ../scripts/gate.sh
+
+# 0b) 改过 web/panel.js 就必须重建浏览器半；skill 包由 prepack 自动重建
 python3 scripts/build_client.py
 
 # 1) 版本号（tag 必须与之相同，CI 会校验不一致就失败）
@@ -159,6 +163,8 @@ git tag "v$(node -p "require('./package.json').version")" && git push origin --t
 npm view "dsh-cyber-im-avatar@$(node -p "require('./package.json').version")" version --registry=https://registry.npmjs.org
 node scripts/make-market-index.mjs --source npm
 git add market/index.json && git commit -m "chore(market): 索引指向 <version>" && git push
+
+# 4) 把 CI run 号 / npm 结果回填 PROGRESS 与当日 log，单独提交
 ```
 
 CI 里还带了四道闸：tag/package.json 版本一致性、`tests/run_tests.py`、`npm pack --dry-run`，

@@ -3,7 +3,7 @@ name: publish
 # 发版：打 tag 即发布。tag 形如 v0.1.1，必须与 dsh-plugin/package.json 的 version 一致。
 #
 # 用 npm 的 Trusted Publishing（OIDC）：不需要任何长期 token，也不需要 2FA 交互。
-# 前提是在 npmjs.com 的包设置里登记过本仓库 + 本工作流文件名（见 PUBLISHING.md）。
+# 前提是在 npmjs.com 的包设置里登记过本仓库 + 本工作流文件名（见 docs/implementation/runbooks/publish.md）。
 #
 # actions 统一用 v7（node24 运行时），避免 runner 的 Node 20 弃用告警。
 # 注意：bypass-2FA 的 granular token 在 2027-01 之后只能"暂存发布"，
