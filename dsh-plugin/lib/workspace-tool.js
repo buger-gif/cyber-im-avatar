@@ -189,7 +189,7 @@ export function resolveWorkspaceRow(rows, query) {
 }
 
 function buildTaskMessage({ senderId, chat, workspace, task }) {
-  const lines = [`【跨工作区任务】来自 IM 值守会话 ${senderId}`];
+  const lines = [`【跨工作区任务】来自 IM 值守会话 ${senderId}（本人已同意这次跨区）`];
   if (chat) {
     const name = oneLine(chat.name) || String(chat.chat_id || "");
     lines.push(`值守会话：${chat.platform} · ${name}（${chat.chat_id}）`);
@@ -412,8 +412,8 @@ export const WORKSPACE_OPEN_TOOL = {
   name: "workspace_open",
   description:
     "让值守会话在指定 DSH 工作区新开一个任务会话，并把自包含的任务简报发给它（它空闲时" +
-    "会直接起一轮）。只在本人已在 IM 里明确同意去该工作区改代码后调用；目标必须是已登记的" +
-    "工作区，名称有歧义就返回候选、不猜。只有值守会话能调；任务会话要动别的目录就回报，" +
+    "会直接起一轮）。本人当轮明确点名「去这个工作区、做什么」，或已按流程在 IM 里同意后调用；" +
+    "目标必须是已登记的工作区，名称有歧义就返回候选、不猜。只有值守会话能调；任务会话要动别的目录就回报，" +
     "不要自己再开。",
   parameters: {
     type: "object",

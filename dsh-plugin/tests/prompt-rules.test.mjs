@@ -258,12 +258,13 @@ test("硬门自包含：压缩后仅剩硬门块也能覆盖 §承诺边界 的�
   assert.match(p, /接受风险\/批准例外/);
   assert.match(p, /约见\/电话/);
   assert.match(p, /不答应、不定时间/);
+  assert.match(p, /本人要求的除外/);
   assert.match(p, /能查、能核、能测、能修（非生产问题）、能写/);
   assert.match(p, /非本人要求的生产应用改动只分析、记 P1，不动手/);
   assert.match(p, /具体安排我确认后答复/);
   // 只对当前会话发消息：压缩后 skill 正文可能不在上下文里，这一行必须自己兜住。
   assert.match(p, /只回本会话/);
-  assert.match(p, /不拉群、拉人、转发、不发到别的会话/);
+  assert.match(p, /不拉群、拉人、转发，不发别的会话（IM）/);
   assert.match(p, /本人批准才发/);
 });
 
