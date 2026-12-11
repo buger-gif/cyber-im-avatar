@@ -16,12 +16,15 @@
 bug，重启后复测 wake 路径通过，详见当日 log。同日晚补 0085（任务会话回报兜底）：任务会话
 `turn/end` 或建会话 2 小时仍没 `session_send` 回报时，插件给值守会话发一条自动提醒；576 + 205
 绿、quick gate 通过，真机挂账。同日又改 0086（跨会话消息口径去矛盾）：固定标注不再写
-「不是本人指令」，与正常的本人转达对齐。最近发布仍是 0.35.0（0079，2026-12-09）。
+「不是本人指令」，与正常的本人转达对齐。2026-12-11 已把 0083–0086 一起收进 **1.0.0**（第一个
+正式版，接口 / state / 配置进入稳定承诺）：npm latest 1.0.0、tag `v1.0.0`、市场索引与介绍
+同批更新；publish run 48731629311（2m54s）success。
 
 ## 最近批次
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-11 | 1.0.0 发布（0083–0086）：跨工作区任务会话 / 回报兜底 / SKILL 分层 / 跨会话口径一起进正式版，接口与 state 进入稳定承诺；npm latest 1.0.0、tag `v1.0.0`、市场索引与介绍同批更新；publish run [48731629311](https://github.com/buger-gif/cyber-im-avatar/actions/runs/48731629311) 成功（2m54s） | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`dsh-plugin/scripts/make-market-index.mjs`、`docs/specs/archive/0083-跨工作区任务会话.md` 等 |
 | 2026-12-11 | 跨会话消息口径去矛盾（0086，未发版）：`session_send` 固定标注删掉「不是本人指令」，改为标明来源 + 本人原话以原消息为准 + 高影响动作先核实；`references/shell.md` 补转述纪律（只写原话 / 时间 / 来源，不替本人写「已授权」）；投递机制 / 限流 / 审计不变；576 + 205 绿、quick gate 通过 | `dsh-plugin/lib/session-link.js`、`dsh-plugin/tests/session-link.test.mjs`、`references/shell.md`、`CHANGELOG.md` |
 | 2026-12-11 | 任务会话回报兜底（0085，未发版）：`workspace_open` 成功建会话后登记「待回报」，任务会话 `turn/end` 或建会话 2 小时仍没 `session_send` 回来时，给值守会话发一条 `【跨工作区任务未回报】`；一条登记只提醒一次、失败删登记，`logs/workspace.jsonl` 记 `report_missing` 不记正文；登记只在内存，插件重启即丢；576 + 205 绿、quick gate 通过 | `dsh-plugin/lib/{workspace-report,workspace-tool,session-link,index}.js`、`dsh-plugin/tests/{workspace-report,workspace-tool}.test.mjs`、`docs/specs/contracts/02-storage.md`、`docs/architecture/03-runtime.md`、`references/cross-workspace.md`、`docs/specs/archive/0085-任务会话回报兜底.md`、`CHANGELOG.md` |
 | 2026-12-11 | SKILL 分层与口径治理（0084，未发版）：`SKILL.md` 393→167，加「场景 → 读哪份」索引；记忆 / 日报 / 发言权 / 跨工作区 / 壳内机制 / 媒体拆到 `references/` 六份；删 `standalone.md` 与 skill 包脚本安装（skill 只服务 DSH 壳内）；统一自 @ 例外、投递边界、读 vs 执行、外部群与术语；565 + 205 绿 | `SKILL.md`、`references/{memory,digest,speech,shell,media,cross-workspace}.md`、`dsh-plugin/lib/{prompt,skill-install}.js`、`dsh-plugin/scripts/bundle-skill.mjs`、`dsh-plugin/tests/fixtures/prompt/`、`tests/run_tests.py`、`docs/AGENTS.md`、`README.md`、`docs/specs/archive/0084-SKILL分层与口径治理.md`、`CHANGELOG.md` |
@@ -44,6 +47,10 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 
 ## 当前断点
 
+- **1.0.0 已发布（2026-12-11）**：0083–0086（跨工作区任务会话 / 回报兜底 / SKILL 分层 /
+  跨会话口径）一起进第一个正式版；`/api/*` 路由、`state.json` 字段与配置键进入稳定承诺
+  （不兼容改动进 MAJOR）；npm latest / tag `v1.0.0` / 市场索引同批指向；publish run
+  48731629311（2m54s）success，真机项仍挂账。
 - **0086 已实施（未发版）**：`session_send` 的固定标注去掉「不是本人指令」——它和值守会话
   正常的本人转达（「本人明确授权…」）自相矛盾，接收方要多花一轮判断信不信；改为「来自另一个
   DSH 会话 · 同宿主、同一本人；本人原话以原消息为准；高影响动作先核实」。`references/shell.md`
@@ -130,7 +137,7 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 ## 下一步
 
 1. 等 awesome-dsh-plugin 描述更新 PR #18426 合并；评审要求改就推同一分支，不重开 PR。
-2. 用户重启宿主后验 0072 / 0073 / 0074 / 0075 / 0078 / 0081 / 0082 / 0083 / 0085 真机项，验完回填「挂账」。
+2. 用户重启宿主后验 0072 / 0073 / 0074 / 0075 / 0078 / 0081 / 0082 / 0083 / 0085 / 0086 真机项，验完回填「挂账」。
 3. 等真实客户消息 / 媒体命中；只观察，不主动给真实客户或会话外的人发消息。
 4. 用户确认后清理历史待回；钉钉补真人闭环；补 0.5.0 屏蔽 UI 端到端截图。
 5. S3 机制（本地 skill 源优先 bundled、doctor 不校验 hash）待小提交，旧 `dist/` 打包前重建。
