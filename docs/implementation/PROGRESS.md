@@ -5,6 +5,12 @@
 
 ## 更新时间
 
+2026-12-14 — 1.1.1 发布：`engines.dsh = ">=0.2.2-rc.5 <0.4.0-0"`（0090）。宿主自己的规则是
+「有 `engines.dsh` 就它单独决定、DSH peer 被忽略；两者都没有 = 任何版本都放行」，此前清单只有
+`node`，等于对 DSH 版本没有承诺；上界必须写 `<0.4.0-0`——宿主用 `includePrerelease: true` 匹配，
+`<0.4.0` 会放进 `0.4.0-rc.1`。publish run
+[49230606349](https://github.com/buger-gif/cyber-im-avatar/actions/runs/49230606349) 成功（2m51s），
+npm latest 1.1.1（`engines` 已带 dsh 区间）、tag `v1.1.1`、市场索引已指向；真机项挂账。
 2026-12-14 — 1.1.0 发布：DSH 0.3 适配（0089）＋ `workspace_open` 不限调用方（0087）＋ 非值守
 会话工具开关（0088）一起进 MINOR。0089：`requestAuthorized` 改三级探测（`x-im-token` →
 `connection.admit` 只认带 `peer` 的返回 → 0.2 的 `requestRejection` 兜底），路由注册显式
@@ -17,6 +23,7 @@ npm latest 1.1.0、tag `v1.1.0`、市场索引已指向；真机项挂账。
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-14 | 1.1.1 发布（0090 DSH 版本声明）：`engines.dsh = ">=0.2.2-rc.5 <0.4.0-0"`，下界是最低实测版本、上界用 `-0` 哨兵挡住 0.4 及其预发布；宿主在不匹配版本上直接拒绝，不再「加载一半」；publish run 49230606349 成功（2m51s），npm latest 1.1.1，tag `v1.1.1`，市场索引指向 | `dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`dsh-plugin/README.md`、`docs/specs/archive/0090-DSH版本声明.md`、`CHANGELOG.md` |
 | 2026-12-14 | 1.1.0 发布（0089 + 0087 + 0088）：DSH 0.3 适配、`workspace_open` 不限调用方、非值守会话工具开关一起进 MINOR；publish run 49219705945 成功（3m2s），npm latest 1.1.0，tag `v1.1.0`，市场索引指向 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`docs/specs/archive/{0087,0088,0089}-*.md` |
 | 2026-12-14 | DSH 0.3 适配（0089，已进 1.1.0）：`requestAuthorized` 三级探测（token → `connection.admit` 只认带 peer → 0.2 `requestRejection` 兜底），路由显式 `auth: "required"`；其余宿主 API 逐项核对兼容；测试 7→12 条、590 + skill 绿、全量 gate 通过 | `dsh-plugin/lib/{panel-auth,index}.js`、`dsh-plugin/tests/panel-auth.test.mjs`、`docs/architecture/01-shape.md`、`dsh-plugin/README.md`、`docs/specs/archive/0089-DSH0.3适配.md`、`docs/implementation/log/2026-12-14.md`、`CHANGELOG.md` |
 | 2026-12-11 | 非值守会话工具开关（0088，已进 1.1.0）：`dsh.tools_non_duty` 默认开；关掉后非值守会话（普通会话 / 子 agent / 任务会话 / 桌面判断）在 `agent/created` 时被 scoped `tools.restrict` 逐个 deny，值守会话不受影响；面板可切、即时生效；584 + 205 绿、quick gate 通过 | `dsh-plugin/lib/{tool-access,index,state,app}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/tests/tool-access.test.mjs`、`docs/specs/contracts/03-config.md`、`docs/specs/archive/0088-非值守会话工具开关.md`、`CHANGELOG.md` |
@@ -42,6 +49,8 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 
 ## 当前断点
 
+- **1.1.1 已发布（2026-12-14）**：0090 给清单补上 `engines.dsh`，声明支持的宿主版本区间
+  `>=0.2.2-rc.5 <0.4.0-0`；无运行时、路由、`state.json` 与配置键改动。npm latest 1.1.1、tag `v1.1.1`。
 - **1.1.0 已发布（2026-12-14）**：0089（DSH 0.3 适配）＋ 0087（`workspace_open` 对所有 DSH
   会话开放）＋ 0088（`dsh.tools_non_duty`，默认开）一起进 MINOR；`/api/*` 路由、`state.json`
   字段与配置键维持 1.0.0 起的稳定承诺。npm latest 1.1.0、tag `v1.1.0`。真机项挂账。
@@ -53,6 +62,9 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 
 ## 挂账（按优先级）
 
+20. **0090 真机（中优先）**：重启 DSH 宿主，确认插件照常加载、没有 `incompatible-version`
+    （当前宿主 `0.3.0-rc.1` 在区间内）；市场详情页显示的兼容范围与 `package.json` 一致。0.4 宿主
+    上的拒绝无法真机验，靠 semver 单测覆盖（含 `0.4.0-rc.1` 必须被拒）。
 19. **0089 真机（中优先）**：在 DSH 0.3.0 宿主上让插件热重载换 token 后不刷新页面，确认面板请求
     仍 200（走 `connection.admit`）、`~/.im-standin/logs/` 出现 `event: "auth-dsh"`；再确认
     `curl /plugins/im-standin/api/draft` 回的是宿主纯文本 401、不是插件的 JSON 401。
@@ -97,7 +109,7 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 ## 下一步
 
 1. 等 awesome-dsh-plugin 描述更新 PR #18426 合并；评审要求改就推同一分支，不重开 PR。
-2. 验 0072 / 0073 / 0074 / 0075 / 0078 / 0081 / 0082 / 0083 / 0085 / 0086 / 0087 / 0088 / 0089 真机项，验完回填「挂账」。
+2. 验 0072 / 0073 / 0074 / 0075 / 0078 / 0081 / 0082 / 0083 / 0085 / 0086 / 0087 / 0088 / 0089 / 0090 真机项，验完回填「挂账」。
 3. 等真实客户消息 / 媒体命中；只观察，不主动给真实客户或会话外的人发消息。
 4. 用户确认后清理历史待回；钉钉补真人闭环；补 0.5.0 屏蔽 UI 端到端截图。
 5. S3 机制（本地 skill 源优先 bundled、doctor 不校验 hash）待小提交，旧 `dist/` 打包前重建。
