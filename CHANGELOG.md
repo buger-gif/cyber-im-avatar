@@ -1,5 +1,20 @@
 # Changelog
 
+## 未发布
+
+### 声明 DSH 版本要求（`engines.dsh`）
+
+> 之前清单里只有 `node`，宿主对 DSH 版本没有任何约束——装到 0.4 / 0.5 上照样激活，坏了才知道；
+> 同市场的插件都已声明。
+
+- `dsh-plugin/package.json` 的 `engines` 增加 `"dsh": ">=0.2.2-rc.5 <0.4.0-0"`：下界是本项目
+  开发与实测的最低版本，上界挡住 0.4（含预发布）——宿主用 `includePrerelease: true` 匹配，
+  所以上界写成 `<0.4.0-0` 才能连 `0.4.0-rc.1` 一起挡掉。
+- 有 `engines.dsh` 时它单独决定，DSH peer 依赖被忽略；当前宿主 `0.3.0-rc.1` 落在区间内，
+  加载行为不变。
+- 市场索引的 `versions[].engines.dsh` 由 `make-market-index.mjs` 从 npm 清单生成，随本版更新。
+- 口径同步：插件 README 的「已知限制」、spec 0090。
+
 ## 1.1.0 — 2026-12-14
 
 ### 1.1.0：DSH 0.3 适配，面板鉴权改走 `connection.admit`

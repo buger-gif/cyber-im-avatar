@@ -577,7 +577,7 @@ agent 在这一轮里自己用 `lark-cli` 拉上下文、去绑定工作区核�
   不会误报，但可能提前收口（下一轮照常处理）。
 - 活跃会话的上下文仍随轮数增长；闲置超过第二个保温周期（默认约 110 分钟）会自动换新会话（旧会话留在侧边栏），
   活跃会话超过 50 轮时详情提示可新建。
-- DSH 仍是预览版，插件 API 可能随版本变化。`package.json` 只声明 Node >=22.5、不声明 `engines.dsh`；最低按 DSH 0.2.2-rc.5 支持（开发与实测版本），更早未验证。1.1.0 起在 DSH 0.3.0 上实测过：`connection.admit` 与 `requestRejection` 两种入口都认，其它宿主 API 逐项核对兼容（`docs/specs/archive/0089-DSH0.3适配.md`）。
+- DSH 仍是预览版，插件 API 可能随版本变化。`package.json` 声明 `engines.dsh: ">=0.2.2-rc.5 <0.4.0-0"`：0.2.2-rc.5 起（开发与实测过的最低版本）到 0.3.x 支持，0.4 及以后没核过；宿主版本不在区间内会在安装 / 激活时直接拒绝（`incompatible-version`），不会加载一半。1.1.0 起在 DSH 0.3.0 上实测过：`connection.admit` 与 `requestRejection` 两种入口都认，其它宿主 API 逐项核对兼容（`docs/specs/archive/0089-DSH0.3适配.md`）。
 
 ## 调试
 
