@@ -47,6 +47,7 @@
 | `dsh.ack_reaction` | `true` | true / false | 命中回执：本轮载荷已送进 DSH 会话后，给本批 @ 你的消息点一个表情（表情回复，不是新消息）：飞书 `Get`，钉钉 `收到`；只认群的 `mention` 与私聊「只认 @」模式下的 `dm`，`cmd` / `out` / `fyi` 不点。企微没有反应命令，静默跳过。关闭后不调用 CLI |
 | `dsh.progress_card` | `false` | true / false | 私聊进度卡全局开关：默认关；开=所有未单独设置的 p2p 生效。单聊可用 `chats[].progress_card` 三态覆盖（null 跟随全局 / true 开 / false 关）；群聊与非飞书不发（spec 0061） |
 | `dsh.progress_card_group` | `false` | true / false | 群聊进度卡全局开关：默认关；开=所有未单独设置且 `kind=group` / `watching=true` / `blocked=false` 的飞书群生效。群可用 `chats[].progress_card` 三态覆盖；非飞书群不发。群卡片全群可见，卡面不展示内容（spec 0061） |
+| `dsh.tools_non_duty` | `true` | true / false | 是否把插件的 5 个 agent 工具（`im_watch` / `session_list` / `session_send` / `workspace_list` / `workspace_open`）注入非值守会话。默认 `true`（存量行为）；显式 `false` 时只有绑定在值守会话上的 agent 保留 4 个（`session_send` 始终保留，供任务会话回报），普通 DSH 会话、子 agent、`workspace_open` 派出的任务会话与桌面判断会话都不再注入其余工具。面板设置 → 值守会话可切；改配置即时生效（spec 0088） |
 
 > 退役：`llm.*`、`reply.*`、`reply_guard`、`ui.*`、`seed_targets`、`dsh.profile`、
 > `dsh.pre_draft`、`dsh.idle_reset_min` 不再有消费者，`normalizeConfig()` 直接丢掉；老

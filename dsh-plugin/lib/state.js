@@ -102,6 +102,7 @@ export const DEFAULT_CONFIG = {
   dsh: {
     timeout: 600, turn_cap_sec: 3600, full_access: false, warm_min: 55,
     ack_reaction: true, progress_card: false, progress_card_group: false,
+    tools_non_duty: true,
   },
   duty: {
     enabled: true,
@@ -206,6 +207,10 @@ export function normalizeConfig(input) {
   d.ack_reaction = d.ack_reaction == null ? true
     : !(d.ack_reaction === false || d.ack_reaction === 0 ||
         ["false", "no", "off", "0", ""].includes(String(d.ack_reaction).trim().toLowerCase()));
+  // 非值守会话的工具注入：默认开；只有显式关闭值才当 false，老 state 缺键时保持开。
+  d.tools_non_duty = d.tools_non_duty == null ? true
+    : !(d.tools_non_duty === false || d.tools_non_duty === 0 ||
+        ["false", "no", "off", "0", ""].includes(String(d.tools_non_duty).trim().toLowerCase()));
   // 进度卡：私聊 / 群聊分别默认关；只有显式 true 才开。会话 progress_card 三态覆盖。
   d.progress_card = d.progress_card === true || d.progress_card === "true" ||
     d.progress_card === 1 || d.progress_card === "1";
@@ -543,6 +548,8 @@ export class State {
     this.bakPath = path.join(this.dir, "state.json.bak");
     this.data = defaultState();
     this.loaded = false;
+    // 会话绑定变化的旁路通知：index.js 用它释放 / 收紧 agent 的工具限制。
+    this.onSessionChange = null;
   }
 
   ensureDir() {
@@ -1164,7 +1171,8 @@ export class State {
    */
   setSession(chat, sessionId, resetReason = "") {
     const sid = String(sessionId || "");
-    if (sid !== (chat.dsh_session || "")) {
+    const prev = String(chat.dsh_session || "");
+    if (sid !== prev) {
       if (!sid && resetReason) {
         chat.last_reset = { at: Date.now() / 1000, reason: String(resetReason) };
       }
@@ -1174,6 +1182,7 @@ export class State {
       chat.prompt_session = "";
       chat.last_warm_at = 0;
       chat.last_warm_ok = null;
+      try { this.onSessionChange?.(prev, sid); } catch { /* noop */ }
     }
     this.save();
   }

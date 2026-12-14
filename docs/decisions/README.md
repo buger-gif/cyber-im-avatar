@@ -60,4 +60,6 @@
 | 0021 | 账号级消息流替代逐会话轮询（spec 0065） | implemented |
 | 0022 | 指令结论回 IM 会话：本人从 IM 下的指令，结论回到那个会话（spec 0072） | implemented |
 | 0023 | 新消息插话优先于取消在飞轮次：steer → 未认领合并重发 → 180 秒兜底（spec 0081；取代 0038「不自动 steer」的结论） | implemented |
-| 0024 | 跨工作区改代码走任务会话，批准走 IM 自 @：插件不记批准状态（spec 0083） | implemented |
+| 0024 | 跨工作区改代码走任务会话，批准走 IM 自 @：插件不记批准状态（spec 0083；调用方结构门由 0025 放开） | implemented |
+| 0025 | workspace_open 对所有 DSH 会话开放：去掉调用方结构门，只留目标校验 / 限流 / 审计（spec 0087；修订 0024） | implemented |
+| 0026 | 非值守会话工具开关：全局注册 + 非值守 agent 逐个 scoped `tools.restrict`，默认开；代价是子 agent 与任务会话同样受限（spec 0088） | implemented |

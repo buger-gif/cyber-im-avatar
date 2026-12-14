@@ -1,5 +1,49 @@
 # Changelog
 
+## 未发布
+
+### 适配 DSH 0.3.0：面板鉴权改 `connection.admit`
+
+> 宿主升到 0.3.0-rc.1 后 `connection.requestRejection` 被删，插件的 DSH 会话兜底静默失效：
+> 插件热重载换了 token、页面还攥着旧 token 时，不刷新就会一路 401。
+
+- **鉴权入口**：`lib/panel-auth.js` 改成三级探测——`x-im-token` → `connection.admit(req)`
+  （0.3+，只有拿到 `peer` 才放行）→ `connection.requestRejection(req)`（0.2.x，放行返回
+  `undefined`）；两个入口都没有时仍只认 token。老宿主行为不变。
+- **路由策略显式化**：`webServer.register` 补 `auth: "required"`（0.3 的默认值也是它）。
+  0.3 起宿主在进插件 `handler()` 之前先鉴权一次，拒绝时回宿主的纯文本 `401`；0.2 的
+  `register()` 不校验这个字段，忽略即可。
+- **核对结论**：其余宿主 API 逐项对过——9 个注入服务、6 个事件、Agent / 会话 / 工具契约、
+  `webserver/index-inject` 的 global 行形状、客户端 `slots` 与右侧栏 tab 定义、
+  `__ModuleLoader__` 加载契约都未变；只此一处真回退。
+- **口径同步**：架构 01 §三层转发校验、插件 README、spec 0089。
+
+### workspace_open 对所有 DSH 会话开放
+
+> 0083 的结构门只允许 IM 值守会话调用；普通 DSH 会话里本人点名的跨区任务只能绕道值守会话
+> 或手工在目标工作区开会话。
+
+- **调用范围**：去掉 `not_bound`，任何带 session id 的 DSH 会话都能调 `workspace_open`；
+  目标校验（已登记 / 不歧义 / 目录存在）、限流（同一调用方 10 分钟 5 次）、审计与回报兜底不变。
+- **简报抬头**：非 IM 调用写「来自 DSH 会话 <id>」，不再冒充值守会话；有 IM 上下文时仍带
+  平台 / 名称 / chat_id。
+- **口径同步**：`references/cross-workspace.md`、根 README、插件 README、架构 03、审计契约
+  同步；「任务会话默认只改目标工作区、要再跨先回报发起会话」仍是 SKILL 行为门，插件不再拦。
+
+### 非值守会话的工具注入可关
+
+> 5 个插件工具原先注册后对所有 DSH 会话可见，子 agent、`workspace_open` 派出的任务会话与
+> 普通会话都会多出这一段工具说明；想只让值守会话看到时没有开关。
+
+- **开关**：新增 `config.dsh.tools_non_duty`，默认 `true`（与升级前一致）；设置 → 值守会话 →
+  「非值守会话工具」切到「仅值守会话」，或直接写 `state.json`。
+- **行为**：关掉后只有绑定在值守会话上的 agent 保留 `im_watch` / `session_list` /
+  `workspace_list` / `workspace_open` 4 个；普通 DSH 会话、子 agent、任务会话与桌面判断
+  会话在创建时被 scoped `tools.restrict` 挡掉。`session_send` 不进限制名单，任何 agent
+  都能调——任务会话靠它回报结论。切换即时生效，已创建的会话从下一轮请求起按新状态取工具。
+- **口径同步**：契约 03-config、根 README、插件 README、SKILL、`references/cross-workspace.md`、
+  架构 03 同步；spec 0088 归档。
+
 ## 1.0.1 — 2026-12-11
 
 ### 1.0.1：复审修正

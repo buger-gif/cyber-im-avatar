@@ -3,12 +3,12 @@
  *
  * 两个 agent 工具：
  *   - workspace_list：DSH 已登记工作区 + 当前会话所在工作区（只读）。
- *   - workspace_open：让**值守会话**在目标工作区新开一个普通 DSH 会话，把自包含
- *     简报发过去；值班会话不打断、不改绑。
+ *   - workspace_open：让**任意 DSH 会话**在目标工作区新开一个普通 DSH 会话，把自包含
+ *     简报发过去；发起会话不打断、不改绑。
  *
  * 边界（AGENTS.md 铁律 8）：插件不判断该不该跨、去哪个项目、本人同不同意；
- * 只做事实（列表）、能力（建会话 + 投递）、审计（不记正文）。唯一的结构门是
- * 「只有值守会话能开任务会话」——任务会话不能再套，批准链不会断在中间。
+ * 只做事实（列表）、能力（建会话 + 投递）、审计（不记正文）。「跨工作区须本人同意」
+ * 是 SKILL 行为门；插件不再限制调用方身份（spec 0087）。
  */
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -59,7 +59,7 @@ function cwdOf(agent) {
   return String(agent?.session?.header?.cwd || agent?.session?.cwd || agent?.cwd || "");
 }
 
-/** 这通调用来自哪个值守会话；找不到就不是值守会话。 */
+/** 这通调用来自哪个 IM 值守会话；普通 DSH 会话返回 null（任务消息不写 IM 上下文）。 */
 function chatForSession(app, sid) {
   if (!sid) return null;
   const chats = app?.state?.listChats?.() || [];
@@ -189,7 +189,9 @@ export function resolveWorkspaceRow(rows, query) {
 }
 
 function buildTaskMessage({ senderId, chat, workspace, task }) {
-  const lines = [`【跨工作区任务】来自 IM 值守会话 ${senderId}（由该会话按本人指令或确认流程发起）`];
+  const lines = [chat
+    ? `【跨工作区任务】来自 IM 值守会话 ${senderId}（由该会话按本人指令或确认流程发起）`
+    : `【跨工作区任务】来自 DSH 会话 ${senderId}（由该会话发起）`];
   if (chat) {
     const name = oneLine(chat.name) || String(chat.chat_id || "");
     lines.push(`值守会话：${chat.platform} · ${name}（${chat.chat_id}）`);
@@ -201,7 +203,7 @@ function buildTaskMessage({ senderId, chat, workspace, task }) {
   lines.push(task);
   lines.push("");
   lines.push(`完成后用 session_send 把结论发回 ${senderId}：改了什么、怎么验证的、还没做什么、` +
-    `要不要本人拍板。不要直接给 IM 里的人发消息。`);
+    `要不要本人拍板。` + (chat ? "不要直接给 IM 里的人发消息。" : ""));
   return lines.join("\n");
 }
 
@@ -242,8 +244,8 @@ export async function openWorkspaceTask(app, args, agent) {
 
   if (!app) return { ok: false, reason: "host_unavailable" };
   if (!sid) return fail("no_sender");
+  // 任何 DSH 会话都能调（spec 0087）；只有 IM 值守会话才有 chat 上下文，普通会话为 null。
   const chat = chatForSession(app, sid);
-  if (!chat) return fail("not_bound");
   if (!query || !task) return fail("bad_request");
   if (task.length > MAX_TASK) return fail("too_long");
   if (rateLimited(sid)) return fail("rate_limited");
@@ -411,10 +413,10 @@ export const WORKSPACE_LIST_TOOL = {
 export const WORKSPACE_OPEN_TOOL = {
   name: "workspace_open",
   description:
-    "让值守会话在指定 DSH 工作区新开一个任务会话，并把自包含的任务简报发给它（它空闲时" +
-    "会直接起一轮）。本人当轮明确点名「去这个工作区、做什么」，或已按流程在 IM 里同意后调用；" +
-    "目标必须是已登记的工作区，名称有歧义就返回候选、不猜。只有值守会话能调；任务会话要动别的目录就回报，" +
-    "不要自己再开。",
+    "在指定 DSH 工作区新开一个任务会话，并把自包含的任务简报发给它（它空闲时会直接起一轮）。" +
+    "本人当轮明确点名「去这个工作区、做什么」时可直接调用；自己判断要跨区、本人没点名时，先按" +
+    "skill 的跨区确认流程问本人。任何 DSH 会话都能调；目标必须是已登记的工作区，名称有歧义就" +
+    "返回候选、不猜。任务会话默认只改目标工作区，要动别的目录就回报发起会话。",
   parameters: {
     type: "object",
     properties: {
@@ -462,8 +464,6 @@ export const WORKSPACE_OPEN_TOOL = {
         if (reason === "ambiguous") {
           text = "没开：找到多个工作区，用完整标题或绝对路径再试。\n" +
             ((value.candidates || []).join("\n") || "（候选为空）");
-        } else if (reason === "not_bound") {
-          text = "没开：只有值守会话能开任务会话；任务会话要动别的目录就回报值守会话。";
         } else if (reason === "not_registered") {
           text = "没开：本机没有登记这个工作区；先在 DSH 里打开或添加这个目录。";
         } else if (reason === "missing") {

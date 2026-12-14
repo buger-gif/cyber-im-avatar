@@ -208,8 +208,8 @@
 | --- | --- | --- |
 | `at` | string | ISO 时间 |
 | `event` | string | 仅兜底提醒行：`report_missing` |
-| `sender_session_id` | string | 调用方（值守会话）id（`workspace_open` 行） |
-| `duty_session_id` | string | 同上（兜底提醒行） |
+| `sender_session_id` | string | 调用方会话 id（IM 值守或普通 DSH 会话；`workspace_open` 行） |
+| `duty_session_id` | string | 发起会话 id，与上一行同人（兜底提醒行；字段名沿用旧称） |
 | `workspace_query` | string | 工作区参数原文（`workspace_open` 行） |
 | `workspace_id` / `workspace_path` | string | 解析出的工作区；解析失败只留 `workspace_path` |
 | `target_session_id` | string | 新建的任务会话 id（失败时为空） |

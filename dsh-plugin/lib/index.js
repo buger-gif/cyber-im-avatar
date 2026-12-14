@@ -21,6 +21,7 @@ import { installReasoningGuard } from "./guard.js";
 import { requestAuthorized } from "./panel-auth.js";
 import { registerSessionLink, setSessionLinkController } from "./session-link.js";
 import { watchTaskReports } from "./workspace-report.js";
+import { createToolAccess } from "./tool-access.js";
 import { registerWorkspaceTools } from "./workspace-tool.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -164,6 +165,8 @@ let bootPromise = null;
 // DSH 自己的浏览器会话校验（可选）：桌面壳转发 / 同源页面都带签名 cookie，
 // 插件热重载不会让它失效。见 docs/specs/archive/0064-面板认DSH会话.md。
 let connection = null;
+let toolAccess = null;
+let toolsAvailable = false;
 // 诊断：面板第一次靠 DSH 会话（而不是 token）通过时记一行，每个宿主进程一条。
 let authLogged = false;
 
@@ -247,8 +250,36 @@ async function bootOnce() {
   mediaTimer = setInterval(cleanupMedia, 24 * 60 * 60 * 1000);
   if (mediaTimer.unref) mediaTimer.unref();
   poller.start();
+  installToolAccess();
+  // 装配可能早于 boot：工具服务先到、state 后到时，这里补一次全量判定。
+  try { toolAccess?.refreshAll(); } catch { /* noop */ }
   console.log(LOG, "ready; state =", state.statePath);
   return app;
+}
+
+/**
+ * 工具注入开关（spec 0088）：dsh.tools_non_duty=false 时，非值守会话的 agent
+ * 在创建时被加 scope restrict，看不到 4 个受限工具（`session_send` 始终保留）；值守会话不受影响。
+ * 旧 DSH 没有 tools 服务时整个功能不装配，工具本来也不存在。
+ */
+function installToolAccess() {
+  if (!alive || !rootCtx || !toolsAvailable) return;
+  if (!toolAccess) {
+    try {
+      toolAccess = createToolAccess({ ctx: rootCtx, getState: () => state, logger: console });
+    } catch (e) {
+      console.warn(LOG, "tool access unavailable:", e && e.message);
+      return;
+    }
+  }
+  // tools 服务可能早于 boot 完成注入：每次进来都把旁路信号接上。
+  if (state) {
+    state.onSessionChange = (prev, next) => {
+      toolAccess?.refresh(prev);
+      toolAccess?.refresh(next);
+    };
+  }
+  if (app) app.onConfigChanged = () => toolAccess?.refreshAll();
 }
 
 function wireHost() {
@@ -260,6 +291,9 @@ function wireHost() {
 }
 
 function shutdown() {
+  try { toolAccess?.dispose(); } catch { /* noop */ }
+  toolAccess = null;
+  toolsAvailable = false;
   try { poller?.stop(); } catch { /* noop */ }
   try { turns?.stopAll(); } catch { /* noop */ }
   if (mediaTimer) clearInterval(mediaTimer);
@@ -459,6 +493,8 @@ function mount(ctx) {
   // 面板开值班仍可用。
   try {
     ctx.inject(["tools"], (toolCtx) => {
+      toolsAvailable = true;
+      installToolAccess();
       try {
         toolCtx.effect(() => toolCtx.tools.register(WATCH_TOOL));
         toolCtx.effect(() => registerSessionLink(toolCtx.tools));
@@ -487,10 +523,13 @@ function mount(ctx) {
           ...bootRowSnapshot(table),
         }));
       });
+      // auth 显式写死：DSH 0.3 起 WebRoute 自带鉴权策略、默认 required，不声明就靠默认值，
+      // 默认值一动插件就静默换语义。0.2 的 register() 只判重复路径，这个字段被忽略。
       webCtx.effect(() => webCtx.webServer.register({
         kind: "prefix",
         path: PREFIX,
         handler,
+        auth: "required",
       }));
       boot().catch(() => { /* boot() 已打日志，请求到来时会重试 */ });
     } catch (e) {

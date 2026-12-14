@@ -219,6 +219,16 @@ test("dsh.ack_reaction defaults on and only explicit off disables it", () => {
   }
 });
 
+test("dsh.tools_non_duty defaults on and only explicit off disables it", () => {
+  assert.equal(normalizeConfig({}).dsh.tools_non_duty, true);
+  assert.equal(normalizeConfig({ dsh: {} }).dsh.tools_non_duty, true);
+  assert.equal(normalizeConfig({ dsh: { tools_non_duty: true } }).dsh.tools_non_duty, true);
+  assert.equal(normalizeConfig({ dsh: { tools_non_duty: "yes" } }).dsh.tools_non_duty, true);
+  for (const off of [false, 0, "0", "false", "no", "off", ""]) {
+    assert.equal(normalizeConfig({ dsh: { tools_non_duty: off } }).dsh.tools_non_duty, false, String(off));
+  }
+});
+
 test("fast lane interval clamps to 0 or 20..interval", () => {
   assert.equal(normalizeConfig({}).poll.fast_sec, 60);
   assert.equal(normalizeConfig({ poll: { fast_sec: 0 } }).poll.fast_sec, 0);

@@ -837,6 +837,10 @@ export class App {
       out.ignored_platforms = ignored;
       out.notice = `插件壳不支持 ${ignored.join(" / ")}（独立 skill 形态可用），已忽略`;
     }
+    // 工具注入等宿主侧副作用跟着配置走；失败不回滚配置，只记一条。
+    try { this.onConfigChanged?.(); } catch (e) {
+      this.logger.warn?.(`[im-standin] apply config side effects: ${e?.message || e}`);
+    }
     return out;
   }
 

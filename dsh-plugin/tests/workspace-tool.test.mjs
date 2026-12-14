@@ -64,7 +64,7 @@ const DUTY = {
 
 function setup({ rows, controller = fakeController(), chat = DUTY } = {}) {
   const app = {
-    state: { listChats: () => [chat] },
+    state: { listChats: () => (chat ? [chat] : []) },
     turns: {
       registry: {
         list: () => rows,
@@ -147,7 +147,8 @@ test("workspace_open creates a task session and steers the brief", async () => {
   assert.ok(!JSON.stringify(rows).includes("把登录页的文案改掉"), "审计不记任务正文");
 });
 
-test("workspace_open resolves by absolute path and rejects a non-duty caller", async () => {
+test("workspace_open resolves by absolute path and allows any session", async () => {
+  resetPending();
   const proj = mkdir("by-path");
   const { controller } = setup({ rows: [row("w9", "by-path", proj)] });
 
@@ -158,15 +159,35 @@ test("workspace_open resolves by absolute path and rejects a non-duty caller", a
   assert.equal(res.ok, true);
   assert.equal(controller.created[0].workspaceId, "w9");
 
+  // 有值守会话绑在别的 session 上，也不挡普通会话。
   const other = fakeController();
   setup({ rows: [row("w9", "by-path", proj)], controller: other });
-  const refused = await WORKSPACE_OPEN_TOOL.execute(
+  const plain = await WORKSPACE_OPEN_TOOL.execute(
     { workspace: "by-path", task: "改个配置" },
     exec("session-not-duty"),
   );
-  assert.equal(refused.ok, false);
-  assert.equal(refused.reason, "not_bound");
-  assert.equal(other.created.length, 0);
+  assert.equal(plain.ok, true);
+  assert.equal(other.created[0].workspaceId, "w9");
+  const text = other.agent.steered[0].content[0].text;
+  assert.match(text, /来自 DSH 会话 session-not-duty/);
+  assert.doesNotMatch(text, /值守会话/, "普通会话的简报不带值守会话上下文");
+
+  // 连 IM 值守会话都没有的宿主，照样能开。
+  const solo = fakeController();
+  setup({ rows: [row("w9", "by-path", proj)], controller: solo, chat: null });
+  const bare = await WORKSPACE_OPEN_TOOL.execute(
+    { workspace: "by-path", task: "改个配置" },
+    exec("session-plain"),
+  );
+  assert.equal(bare.ok, true);
+  assert.doesNotMatch(solo.agent.steered[0].content[0].text, /oc_duty/);
+
+  // 没有 session id 的调用方仍拒绝：审计与回报都需要一个来源。
+  const noId = await WORKSPACE_OPEN_TOOL.execute(
+    { workspace: "by-path", task: "改个配置" },
+    { agent: { session: { header: { cwd: "/elsewhere" } } } },
+  );
+  assert.equal(noId.reason, "no_sender");
 });
 
 test("workspace_open refuses ambiguous, unregistered, missing and oversized requests", async () => {
@@ -180,30 +201,30 @@ test("workspace_open refuses ambiguous, unregistered, missing and oversized requ
   });
 
   let res = await WORKSPACE_OPEN_TOOL.execute(
-    { workspace: "dup", task: "t" }, exec("session-duty"),
+    { workspace: "dup", task: "t" }, exec("session-refuse"),
   );
   assert.equal(res.reason, "ambiguous");
   assert.equal(res.candidates.length, 2);
 
   res = await WORKSPACE_OPEN_TOOL.execute(
-    { workspace: "没有这个", task: "t" }, exec("session-duty"),
+    { workspace: "没有这个", task: "t" }, exec("session-refuse"),
   );
   assert.equal(res.reason, "not_registered");
 
   res = await WORKSPACE_OPEN_TOOL.execute(
-    { workspace: "gone", task: "t" }, exec("session-duty"),
+    { workspace: "gone", task: "t" }, exec("session-refuse"),
   );
   assert.equal(res.reason, "missing");
 
   res = await WORKSPACE_OPEN_TOOL.execute(
-    { workspace: "dup", task: "x".repeat(4001) }, exec("session-duty"),
+    { workspace: "dup", task: "x".repeat(4001) }, exec("session-refuse"),
   );
   assert.equal(res.reason, "too_long");
 
   assert.equal(controller.created.length, 0, "拒绝时不创建会话");
 });
 
-test("workspace_open rate limits the same duty session", async () => {
+test("workspace_open rate limits the same caller session", async () => {
   const proj = mkdir("rate");
   const controller = fakeController();
   setup({
@@ -223,6 +244,12 @@ test("workspace_open rate limits the same duty session", async () => {
   );
   assert.equal(sixth.reason, "rate_limited");
   assert.equal(controller.created.length, 5);
+
+  // 限流按调用方各自的额度算：另一个普通会话不受影响。
+  const other = await WORKSPACE_OPEN_TOOL.execute(
+    { workspace: "rate", task: "别的会话" }, exec("session-other"),
+  );
+  assert.equal(other.ok, true);
 });
 
 test("resolveWorkspaceRow prefers exact id/title and never guesses", () => {
