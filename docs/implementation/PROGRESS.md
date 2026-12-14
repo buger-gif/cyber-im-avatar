@@ -8,7 +8,8 @@
 2026-12-14 — 1.1.0 发布：DSH 0.3 适配（0089）＋ `workspace_open` 不限调用方（0087）＋ 非值守
 会话工具开关（0088）一起进 MINOR。0089：`requestAuthorized` 改三级探测（`x-im-token` →
 `connection.admit` 只认带 `peer` 的返回 → 0.2 的 `requestRejection` 兜底），路由注册显式
-`auth: "required"`；`panel-auth` 测试 7→12 条、插件 590 绿、skill 全绿。publish run 待回填，
+`auth: "required"`；`panel-auth` 测试 7→12 条、插件 590 绿、skill 205 通过。publish run
+[49219705945](https://github.com/buger-gif/cyber-im-avatar/actions/runs/49219705945) 成功（3m2s），
 npm latest 1.1.0、tag `v1.1.0`、市场索引已指向；真机项挂账。
 1.0.1（复审修正）与 1.0.0（0083–0086）已于 2026-12-11 发布，细节见 `CHANGELOG.md`。
 
@@ -16,7 +17,7 @@ npm latest 1.1.0、tag `v1.1.0`、市场索引已指向；真机项挂账。
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
-| 2026-12-14 | 1.1.0 发布（0089 + 0087 + 0088）：DSH 0.3 适配、`workspace_open` 不限调用方、非值守会话工具开关一起进 MINOR；publish run 待回填，npm latest 1.1.0，tag `v1.1.0`，市场索引指向 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`docs/specs/archive/{0087,0088,0089}-*.md` |
+| 2026-12-14 | 1.1.0 发布（0089 + 0087 + 0088）：DSH 0.3 适配、`workspace_open` 不限调用方、非值守会话工具开关一起进 MINOR；publish run 49219705945 成功（3m2s），npm latest 1.1.0，tag `v1.1.0`，市场索引指向 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`docs/specs/archive/{0087,0088,0089}-*.md` |
 | 2026-12-14 | DSH 0.3 适配（0089，已进 1.1.0）：`requestAuthorized` 三级探测（token → `connection.admit` 只认带 peer → 0.2 `requestRejection` 兜底），路由显式 `auth: "required"`；其余宿主 API 逐项核对兼容；测试 7→12 条、590 + skill 绿、全量 gate 通过 | `dsh-plugin/lib/{panel-auth,index}.js`、`dsh-plugin/tests/panel-auth.test.mjs`、`docs/architecture/01-shape.md`、`dsh-plugin/README.md`、`docs/specs/archive/0089-DSH0.3适配.md`、`docs/implementation/log/2026-12-14.md`、`CHANGELOG.md` |
 | 2026-12-11 | 非值守会话工具开关（0088，已进 1.1.0）：`dsh.tools_non_duty` 默认开；关掉后非值守会话（普通会话 / 子 agent / 任务会话 / 桌面判断）在 `agent/created` 时被 scoped `tools.restrict` 逐个 deny，值守会话不受影响；面板可切、即时生效；584 + 205 绿、quick gate 通过 | `dsh-plugin/lib/{tool-access,index,state,app}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/tests/tool-access.test.mjs`、`docs/specs/contracts/03-config.md`、`docs/specs/archive/0088-非值守会话工具开关.md`、`CHANGELOG.md` |
 | 2026-12-11 | workspace_open 对所有 DSH 会话开放（0087，已进 1.1.0）：去掉 `not_bound` 调用方结构门，任何带 session id 的 DSH 会话都能开任务会话；非 IM 简报改「来自 DSH 会话」、不再带值守上下文；目标校验 / 限流 / 审计 / 回报兜底不变；576 + 205 绿、quick gate 通过 | `dsh-plugin/lib/workspace-tool.js`、`dsh-plugin/tests/workspace-tool.test.mjs`、`references/cross-workspace.md`、`README.md`、`dsh-plugin/README.md`、`docs/architecture/03-runtime.md`、`docs/specs/contracts/02-storage.md`、`docs/decisions/implemented/0025-workspace-open-不限调用方.md`、`CHANGELOG.md` |
