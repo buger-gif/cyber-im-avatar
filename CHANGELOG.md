@@ -1,6 +1,18 @@
 # Changelog
 
-## 未发布
+## 1.1.0 — 2026-12-14
+
+### 1.1.0：DSH 0.3 适配，面板鉴权改走 `connection.admit`
+
+> 三个改动一起进 MINOR：宿主 0.3.0 删掉了 `connection.requestRejection`，面板的 DSH 会话兜底
+> 会静默失效；`workspace_open` 原先只允许 IM 值守会话调用；非值守会话也能看到 4 个插件工具。
+
+- **DSH 0.3 适配**：鉴权入口改三级探测（`x-im-token` → `connection.admit` 只认带 `peer` 的返回
+  → 0.2 的 `requestRejection` 兜底），路由注册显式写 `auth: "required"`。详见下节。
+- **`workspace_open` 对所有 DSH 会话开放**：去掉调用方 `not_bound` 结构门。
+- **`dsh.tools_non_duty`（默认开）**：关掉后只有值守会话的 agent 保留 4 个插件工具。
+- **升级建议**：0.3.x 宿主直接替换即可；0.2.2-rc.5 起的老宿主行为不变。路由、`state.json`
+  字段与配置键都没有改动，对 1.0.x 向后兼容。
 
 ### 适配 DSH 0.3.0：面板鉴权改 `connection.admit`
 
