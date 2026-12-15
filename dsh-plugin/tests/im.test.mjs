@@ -912,3 +912,67 @@ test("at-me search narrows to chat ids when given", async () => {
   assert.ok(i > 0);
   assert.equal(seen[i + 1], "oc_g,oc_dm");
 });
+
+test("resolveUserChat returns the verified p2p chat and real name", async () => {
+  const a = new Adapter("feishu", { dir: "/nonexistent-im-test" });
+  const calls = [];
+  a.run = async (args) => {
+    calls.push(args);
+    if (args.some((x) => x.includes("search-user"))) {
+      return { rc: 0, raw: "", json: { data: { users: [
+        { open_id: "ou_1", localized_name: "张三", p2p_chat_id: "oc_1" },
+      ] } } };
+    }
+    return { rc: 0, raw: "", json: { data: { chat_mode: "p2p" } } };
+  };
+  const r = await a.resolveUserChat("ou_1");
+  assert.deepEqual(r, { ok: true, found: true, chat_id: "oc_1", name: "张三", verified: true, error: "" });
+  assert.ok(calls[0].includes("--user-ids"), "按 open_id 精确反查，不按名字搜");
+  assert.ok(calls[1].includes("chats") && calls[1].includes("get"));
+});
+
+test("resolveUserChat falls back when chat_mode is not p2p or metadata is missing", async () => {
+  const a = new Adapter("feishu", { dir: "/nonexistent-im-test" });
+  a.run = async (args) => {
+    if (args.some((x) => x.includes("search-user"))) {
+      return { rc: 0, raw: "", json: { data: { users: [
+        { open_id: "ou_1", localized_name: "张三", p2p_chat_id: "oc_1" },
+      ] } } };
+    }
+    return { rc: 0, raw: "", json: { data: { chat_mode: "group", name: "群" } } };
+  };
+  const r = await a.resolveUserChat("ou_1");
+  assert.equal(r.ok, true, "查到人就算成功");
+  assert.equal(r.found, true);
+  assert.equal(r.chat_id, "", "没校验成 p2p 不返回未校验的 oc_");
+  assert.equal(r.verified, false);
+  assert.equal(r.name, "张三");
+
+  const b = new Adapter("feishu", { dir: "/nonexistent-im-test" });
+  b.run = async () => ({ rc: 0, raw: "", json: { data: { users: [
+    { open_id: "ou_1", name: "张三" },
+  ] } } });
+  const noChat = await b.resolveUserChat("ou_1");
+  assert.equal(noChat.ok, true);
+  assert.equal(noChat.chat_id, "");
+});
+
+test("resolveUserChat / getChatInfo reject non-feishu shapes without throwing", async () => {
+  const a = new Adapter("feishu", { dir: "/nonexistent-im-test" });
+  assert.equal((await a.resolveUserChat("oc_1")).unsupported, true);
+  assert.equal((await a.getChatInfo("ou_1")).unsupported, true);
+  const w = new Adapter("wecom", { dir: "/nonexistent-im-test" });
+  assert.equal((await w.getChatInfo("oc_1")).unsupported, true);
+});
+
+test("getChatInfo maps chat_mode and keeps group names", async () => {
+  const a = new Adapter("feishu", { dir: "/nonexistent-im-test" });
+  a.run = async () => ({ rc: 0, raw: "", json: { data: { chat_mode: "group", name: "项目群" } } });
+  assert.deepEqual(await a.getChatInfo("oc_g"), {
+    ok: true, chat_id: "oc_g", kind: "group", name: "项目群", mode: "group", error: "",
+  });
+  a.run = async () => ({ rc: 0, raw: "", json: { data: {} } });
+  const missing = await a.getChatInfo("oc_h");
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error, "SCHEMA_MISMATCH");
+});

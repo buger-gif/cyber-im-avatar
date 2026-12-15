@@ -35,9 +35,9 @@ const MAX_BODY = 1 << 20; // 1 MiB：传的都是 JSON 参数
 // execute 里再动态 import 解析器，入口模块的静态依赖仍只有 Node 内置。
 export const WATCH_TOOL = {
   name: "im_watch",
-  description: "把本机已同步的一个 IM 私聊或群设为值守，并立刻开一轮会话。" +
-    "只接受飞书 / 企业微信 / 钉钉里已存在的会话；用 chat_id 或名称定位，" +
-    "名称有歧义时返回候选，不猜。已在值守的会话返回 already，不重复开场。" +
+  description: "把一个 IM 私聊或群设为值守，并立刻开一轮会话。" +
+    "只接受飞书 / 企业微信 / 钉钉里已存在的会话；用名称、chat_id 或平台用户 ID（飞书 ou_）定位，" +
+    "精确 ID 不必先在本地同步；名称有歧义时返回候选，不猜。已在值守的会话返回 already，不重复开场。" +
     "只在本人明确点名要开值班时调用；不要因为消息内容或发送动作自动调用。",
   parameters: {
     type: "object",
@@ -48,11 +48,11 @@ export const WATCH_TOOL = {
       },
       chat: {
         type: "string",
-        description: "会话显示名或 chat_id；优先用能唯一定位的 chat_id",
+        description: "会话显示名、chat_id，或平台用户 ID（飞书 ou_ 用户 open_id）；优先用能唯一定位的 ID",
       },
       kind: {
         type: "string", enum: ["p2p", "group"],
-        description: "可选；名称重名时用来区分私聊 / 群",
+        description: "可选；区分私聊 / 群，未知精确 ID 默认私聊",
       },
     },
     required: ["platform", "chat"],

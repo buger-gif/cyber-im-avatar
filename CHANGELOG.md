@@ -1,5 +1,21 @@
 # Changelog
 
+## 未发布
+
+### im_watch 支持按精确 ID / 飞书 open_id 直接开值守（spec 0091）
+
+> 之前 `im_watch` 只在已同步列表里找会话：没同步过的私聊，传真名或精确 chat_id 都回
+> `not_found`，提示还让人「改用 chat_id」；同一条 `watchChat` 在面板里却能开成功。
+
+- `im_watch` 的 `chat` 可传飞书 `oc_` 会话 / `ou_` open_id，企微、钉钉的 chat_id / 用户 ID；
+  精确 ID 本地没有也直接走 `watchChat` 建会话，不再要求先在面板同步。
+- 飞书 `ou_` 先用 `contact +search-user --user-ids` 换真名与 `p2p_chat_id`，再用
+  `im chats get` 校验 `chat_mode=p2p` 后换 `oc_`；换不到回退 `ou_` key（读写走 `--user-id`）。
+- 开场补拉失败的原因进入 `/api/watch` 的 `open.probe_error` 与工具 `hint`；补拉到对方消息时
+  顺手把占位的 chat_id 名字换成真名。
+- 名称定位、歧义候选、`kind_mismatch`、blocked / paused、平台不支持与「不发消息」语义不变；
+  `kind` 缺省私聊，未知的企微 / 钉钉群 ID 需显式 `kind=group`。
+
 ## 1.1.1 — 2026-12-14
 
 ### 1.1.1：声明 DSH 版本要求（`engines.dsh`）

@@ -88,6 +88,9 @@ export const ADAPTERS = {
     cmd_mget: ["im", "+messages-mget", "--message-ids", "{msg_id}",
       "--download-resources", "--as", "user"],
     cmd_search: ["contact", "+search-user", "--query", "{q}", "--as", "user"],
+    // 按精确 ID 反查（spec 0091）：已知 open_id 拿真名与 p2p_chat_id；会话元数据用来校验 chat_mode。
+    cmd_user_by_ids: ["contact", "+search-user", "--user-ids", "{ids}", "--as", "user"],
+    cmd_chat_get: ["im", "chats", "get", "--chat-id", "{chat_id}", "--as", "user"],
     cmd_chat_search: ["im", "+chat-search", "--as", "user", "--query", "{q}",
       "--page-size", "{limit}"],
     // 账号级消息流（spec 0065）：不传 query，只给时间窗 + 会话列表，返回这些会话的全部新消息。
@@ -1803,6 +1806,76 @@ export class Adapter {
       });
     }
     return { ok: true, items: out, error: "" };
+  }
+
+  /**
+   * 按 open_id 反查用户与会话（spec 0091，仅飞书）：返回真名与校验过 chat_mode=p2p 的 oc_ 会话。
+   * p2p_chat_id 缺失、会话取不到或 chat_mode 不是 p2p 时 chat_id 留空，由调用方回退 ou_ key。
+   */
+  async resolveUserChat(openId) {
+    const id = String(openId || "");
+    if (this.platform !== "feishu" || !/^ou_/.test(id) || !this.ad.cmd_user_by_ids) {
+      return { ok: false, unsupported: true, found: false, chat_id: "", name: "", verified: false, error: "unsupported" };
+    }
+    let r;
+    try {
+      r = await this.runRead(this.argv(this.ad.cmd_user_by_ids, { ids: id }), 20);
+    } catch (e) {
+      return { ok: false, found: false, chat_id: "", name: "", verified: false, error: String(e?.message || e).slice(0, 120) };
+    }
+    if (!r || r.rc !== 0 || !r.json || r.json.ok === false) {
+      const err = describeCliError(r?.raw || `rc=${r?.rc}`);
+      return { ok: false, found: false, chat_id: "", name: "", verified: false, error: err.summary || "cli_failed" };
+    }
+    const users = dig(r.json, [["data", "users"], ["data", "items"], ["users"], ["items"]]);
+    const list = Array.isArray(users) ? users : [];
+    const hit = list.find((u) => String(u?.open_id || u?.openId || u?.id || "") === id)
+      || (list.length === 1 ? list[0] : null);
+    if (!hit) {
+      return { ok: false, found: false, chat_id: "", name: "", verified: false, error: "user_not_found" };
+    }
+    const name = String(hit.localized_name || hit.name || hit.user_name || hit.nickname || "").trim();
+    const p2p = String(hit.p2p_chat_id || hit.p2pChatId || "");
+    if (!p2p || !/^oc_/.test(p2p)) {
+      return { ok: true, found: true, chat_id: "", name, verified: false, error: "" };
+    }
+    const info = await this.getChatInfo(p2p);
+    if (info.ok && info.kind === "p2p") {
+      return { ok: true, found: true, chat_id: p2p, name, verified: true, error: "" };
+    }
+    return {
+      ok: true, found: true, chat_id: "", name, verified: false,
+      error: info.ok ? `chat_mode_${info.kind}` : (info.error || "chat_info_failed"),
+    };
+  }
+
+  /**
+   * 取会话元数据（spec 0091，仅飞书）：kind 只分 p2p / group；失败不抛错。
+   */
+  async getChatInfo(chatId) {
+    const id = String(chatId || "");
+    if (this.platform !== "feishu" || !/^oc_/.test(id) || !this.ad.cmd_chat_get) {
+      return { ok: false, unsupported: true, chat_id: id, kind: "", name: "", mode: "", error: "unsupported" };
+    }
+    let r;
+    try {
+      r = await this.runRead(this.argv(this.ad.cmd_chat_get, { chat_id: id }), 20);
+    } catch (e) {
+      return { ok: false, chat_id: id, kind: "", name: "", mode: "", error: String(e?.message || e).slice(0, 120) };
+    }
+    if (!r || r.rc !== 0 || !r.json || r.json.ok === false) {
+      const err = describeCliError(r?.raw || `rc=${r?.rc}`);
+      return { ok: false, chat_id: id, kind: "", name: "", mode: "", error: err.summary || "cli_failed" };
+    }
+    const data = dig(r.json, [["data"]]) || {};
+    const mode = String(data.chat_mode || "");
+    if (!mode) {
+      return { ok: false, chat_id: id, kind: "", name: "", mode: "", error: "SCHEMA_MISMATCH" };
+    }
+    return {
+      ok: true, chat_id: id, kind: chatKindOf(mode),
+      name: String(data.name || "").trim(), mode, error: "",
+    };
   }
 }
 

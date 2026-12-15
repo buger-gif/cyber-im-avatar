@@ -1,13 +1,37 @@
 /**
- * watch-tool.js — DSH agent 工具 `im_watch` 的解析与执行（spec 0073）。
+ * watch-tool.js — DSH agent 工具 `im_watch` 的解析与执行（spec 0073 / 0091）。
  *
- * 只认本机已经同步到 state 的会话：名称/ID 解析是确定性的，歧义就回候选，
- * 不猜、不跨平台猜。调用本身仍走 App.watchChat()，与面板同一条路径。
+ * 名称只在本机已经同步到 state 的会话里解析：确定性匹配，歧义就回候选，不猜、不跨平台猜。
+ * 平台精确 ID（飞书 oc_ 会话 / ou_ 用户 open_id，企微、钉钉的会话 / 用户 ID）本地没有时
+ * 不要求先同步，直接交给 App.watchChat() 建会话，与面板「加入值守」同一条路径。
  */
 
 import { resolveJoinDefault } from "./workspaces.js";
 
 const KINDS = new Set(["p2p", "group"]);
+
+// 平台精确 ID 的形态。只用来判断「这不是名字，是 ID」，不做校验位检查。
+const ID_RULES = {
+  feishu: [
+    { re: /^oc_[A-Za-z0-9_-]{4,}$/, role: "chat" },
+    { re: /^ou_[A-Za-z0-9_-]{4,}$/, role: "user" },
+  ],
+  wecom: [
+    { re: /^[A-Za-z0-9][A-Za-z0-9_.@-]{2,63}$/, role: "chat" },
+  ],
+  dingtalk: [
+    { re: /^cidr[A-Za-z0-9_=+/.-]{4,}$/i, role: "conversation" },
+    { re: /^Dd[A-Za-z0-9_=+/.-]{4,}$/, role: "open" },
+    { re: /^[A-Za-z0-9][A-Za-z0-9_.@-]{2,63}$/, role: "user" },
+  ],
+};
+
+function classifyId(platform, query) {
+  for (const rule of ID_RULES[platform] || []) {
+    if (rule.re.test(query)) return rule;
+  }
+  return null;
+}
 
 function kindOf(chat) {
   return chat && chat.kind === "group" ? "group" : "p2p";
@@ -24,6 +48,18 @@ function ambiguous(matches) {
     candidates: matches.slice(0, 5).map((c) =>
       `${oneLine(c.name) || c.chat_id} · ${kindOf(c) === "group" ? "群" : "私聊"} · ${c.chat_id}`),
   };
+}
+
+function kindMismatch(actual) {
+  const actualKind = actual === "group" ? "group" : "p2p";
+  return {
+    ok: false, reason: "kind_mismatch", actual_kind: actualKind,
+    hint: `这个会话是${actualKind === "group" ? "群" : "私聊"}，与传入的 kind 不一致。`,
+  };
+}
+
+async function tryCall(fn) {
+  try { return await fn(); } catch { return null; }
 }
 
 /**
@@ -57,7 +93,104 @@ export function resolveWatchTarget(chats, { query = "", kind = "" } = {}) {
   return { ok: false, reason: "not_found" };
 }
 
-/** 工具执行体：参数校验 → 解析 → 走同一条 watchChat；一次只开一个会话。永不抛错。 */
+function getAdapter(app, platform) {
+  try {
+    return app.im && typeof app.im.adapter === "function" ? app.im.adapter(platform) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 解析结果已是一个本机会话记录：照旧做 blocked 校验与工作区计算，再走 watchChat。 */
+async function finishKnown(app, platform, chat) {
+  if (chat.blocked) {
+    return { ok: false, reason: "blocked", hint: "这个会话已被屏蔽，先在面板取消屏蔽。" };
+  }
+  // 与面板「加入值守」、IM「启动」、自动分诊同序：未绑定的会话按加入默认落工作区；
+  // 已绑定的会话传空串，watchChat 对它不动作，保持现状。
+  const workspace = chat.workspace
+    ? ""
+    : resolveJoinDefault(app.state.listChats(), app.state.data.config);
+  return invokeWatch(app, platform, chat.chat_id, { name: chat.name, kind: kindOf(chat), workspace });
+}
+
+async function invokeWatch(app, platform, chatId, { name, kind, workspace }) {
+  let r;
+  try {
+    r = await app.watchChat(platform, chatId, { reason: "tool", name, kind, workspace });
+  } catch (e) {
+    return { ok: false, reason: "watch_failed", hint: String(e?.message || e?.name || e).slice(0, 160) };
+  }
+  if (!r || !r.ok) {
+    return {
+      ok: false, reason: (r && r.reason) || "watch_failed",
+      hint: r && r.reason === "host_unavailable" ? "DSH 宿主还没就绪，稍后再试。" : "",
+    };
+  }
+  let hint = "";
+  if (r.open && r.open.ok === false) {
+    hint = `值守已开，但开场会话没起来：${r.open.reason || "未知原因"}`;
+  } else if (r.open && r.open.skipped === "running") {
+    hint = "值守已开；已有轮次在跑，没有重复开场。";
+  }
+  if (r.open && r.open.probe_error) {
+    hint = `${hint ? `${hint} ` : ""}开场前没拉到最近消息：${oneLine(r.open.probe_error).slice(0, 140)}`;
+  }
+  return {
+    ok: true, already: !!r.already,
+    platform, chat_id: chatId,
+    name: (r.chat && r.chat.name) || name || chatId,
+    kind: (r.chat && r.chat.kind) || kind,
+    hint,
+  };
+}
+
+/**
+ * 精确 ID 本地未命中：归一出可轮询、可发送的会话后直接 watchChat。
+ * 飞书 ou_ 优先换成校验过 chat_mode=p2p 的 oc_；换不到才保留 ou_ key（读写全走 --user-id）。
+ */
+async function watchByExactId(app, platform, id, idForm, rawKind) {
+  const adapter = getAdapter(app, platform);
+  let targetId = id;
+  let kind = rawKind || "p2p";
+  let name = "";
+
+  if (platform === "feishu" && idForm.role === "user") {
+    if (rawKind === "group") return kindMismatch("p2p");
+    kind = "p2p";
+    const r = typeof adapter?.resolveUserChat === "function"
+      ? await tryCall(() => adapter.resolveUserChat(id))
+      : null;
+    if (r && r.ok && r.found) {
+      name = String(r.name || "").trim();
+      if (r.chat_id && /^oc_/.test(r.chat_id)) targetId = r.chat_id;
+    }
+  } else if (platform === "feishu" && idForm.role === "chat") {
+    const info = typeof adapter?.getChatInfo === "function"
+      ? await tryCall(() => adapter.getChatInfo(id))
+      : null;
+    if (info && info.ok) {
+      const actual = info.kind === "group" ? "group" : "p2p";
+      if (rawKind && rawKind !== actual) return kindMismatch(actual);
+      kind = actual;
+      name = String(info.name || "").trim();
+    }
+  } else if (platform === "dingtalk" && (idForm.role === "open" || idForm.role === "user")) {
+    if (rawKind === "group") return kindMismatch("p2p");
+    kind = "p2p";
+  }
+
+  // 换成 oc_ 后若本机已有这条记录（可能被屏蔽 / 已绑定工作区），按已知会话规则处理。
+  if (targetId !== id) {
+    const local = app.state.listChats().find((c) =>
+      c.platform === platform && String(c.chat_id) === targetId);
+    if (local) return finishKnown(app, platform, local);
+  }
+  const workspace = resolveJoinDefault(app.state.listChats(), app.state.data.config);
+  return invokeWatch(app, platform, targetId, { name, kind, workspace });
+}
+
+/** 工具执行体：参数校验 → 解析（本地名称 / 平台精确 ID）→ 走同一条 watchChat；一次只开一个会话。永不抛错。 */
 export async function watchViaTool(app, args = {}) {
   if (!args || typeof args !== "object") args = {};
   const platform = String(args.platform || "").trim();
@@ -66,7 +199,6 @@ export async function watchViaTool(app, args = {}) {
   if (rawKind && !KINDS.has(rawKind)) {
     return { ok: false, reason: "bad_request", hint: "kind 只能是 p2p 或 group。" };
   }
-  const kind = rawKind;
   if (!platform || !query) {
     return { ok: false, reason: "bad_request", hint: "需要 platform（feishu/wecom/dingtalk）和 chat（名称或 chat_id）。" };
   }
@@ -77,52 +209,21 @@ export async function watchViaTool(app, args = {}) {
     return { ok: false, reason: "paused", hint: "轮询已暂停，先在面板恢复。" };
   }
   const chats = app.state.listChats().filter((c) => c.platform === platform);
-  const hit = resolveWatchTarget(chats, { query, kind });
-  if (!hit.ok) {
-    if (hit.reason === "ambiguous") {
-      return { ...hit, hint: "名称有歧义，换完整名称或直接用 chat_id。" };
-    }
-    if (hit.reason === "kind_mismatch") {
-      return {
-        ...hit,
-        hint: `这个 chat_id 是${hit.actual_kind === "group" ? "群" : "私聊"}，与传入的 kind 不一致。`,
-      };
-    }
+  const hit = resolveWatchTarget(chats, { query, kind: rawKind });
+  if (hit.ok) return finishKnown(app, platform, hit.chat);
+  if (hit.reason === "ambiguous") {
+    return { ...hit, hint: "名称有歧义，换完整名称或直接用 chat_id。" };
+  }
+  if (hit.reason === "kind_mismatch") {
     return {
       ...hit,
-      hint: "本机没有这个名称的已同步会话；先在面板拉一次，或改用 chat_id。",
+      hint: `这个 chat_id 是${hit.actual_kind === "group" ? "群" : "私聊"}，与传入的 kind 不一致。`,
     };
   }
-  const chat = hit.chat;
-  if (chat.blocked) {
-    return { ok: false, reason: "blocked", hint: "这个会话已被屏蔽，先在面板取消屏蔽。" };
-  }
-  // 与面板「加入值守」、IM「启动」、自动分诊同序：未绑定的会话按加入默认落工作区；
-  // 已绑定的会话传空串，watchChat 对它不动作，保持现状。
-  const workspace = chat.workspace
-    ? ""
-    : resolveJoinDefault(app.state.listChats(), app.state.data.config);
-  let r;
-  try {
-    r = await app.watchChat(platform, chat.chat_id, {
-      reason: "tool", name: chat.name, kind: kindOf(chat), workspace,
-    });
-  } catch (e) {
-    return { ok: false, reason: "watch_failed", hint: String(e?.message || e?.name || e).slice(0, 160) };
-  }
-  if (!r.ok) {
-    return {
-      ok: false, reason: r.reason || "watch_failed",
-      hint: r.reason === "host_unavailable" ? "DSH 宿主还没就绪，稍后再试。" : "",
-    };
-  }
-  const hint = r.open && r.open.ok === false
-    ? `值守已开，但开场会话没起来：${r.open.reason || "未知原因"}`
-    : (r.open && r.open.skipped === "running" ? "值守已开；已有轮次在跑，没有重复开场。" : "");
+  const idForm = classifyId(platform, query);
+  if (idForm) return watchByExactId(app, platform, query, idForm, rawKind);
   return {
-    ok: true, already: !!r.already,
-    platform, chat_id: chat.chat_id,
-    name: (r.chat && r.chat.name) || chat.name,
-    kind: kindOf(chat), hint,
+    ok: false, reason: "not_found",
+    hint: "没找到该会话：本机已同步列表里没有匹配的名称，也不是可识别的会话 ID；可补全名称、改用平台的 chat_id / 用户 ID，或先在面板拉一次。",
   };
 }

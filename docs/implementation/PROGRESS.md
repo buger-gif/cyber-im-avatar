@@ -5,6 +5,10 @@
 
 ## 更新时间
 
+2026-12-15 — im_watch 精确 ID 开值守（0091，待发版）：`chat` 支持飞书 `oc_` / `ou_`、企微与
+钉钉 chat_id / 用户 ID；本地未同步也直接走 `watchChat`，`ou_` 校验成 p2p 才换 `oc_`，换不到
+回退 `ou_`；开场 probe 失败进 `hint` / `open.probe_error`。605 + 205 绿，隔离实测 chat_id /
+open_id 两条路都开成（watching/timer/target/dsh_session/recent/真名），未发任何消息；真机项见下。
 2026-12-14 — 1.1.1 发布：`engines.dsh = ">=0.2.2-rc.5 <0.4.0-0"`（0090）。宿主自己的规则是
 「有 `engines.dsh` 就它单独决定、DSH peer 被忽略；两者都没有 = 任何版本都放行」，此前清单只有
 `node`，等于对 DSH 版本没有承诺；上界必须写 `<0.4.0-0`——宿主用 `includePrerelease: true` 匹配，
@@ -23,6 +27,7 @@ npm latest 1.1.0、tag `v1.1.0`、市场索引已指向；真机项挂账。
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-15 | im_watch 精确 ID / 飞书 open_id 开值守（0091，待发版 1.2.0）：先查本地精确 chat_id，未命中按平台 ID 形态直接走 `watchChat`；飞书 `ou_` 换校验过的 p2p `oc_`（失败回退 `ou_` key），企微 / 钉钉 ID 原样交给适配器；未知 ID 默认 p2p，钉钉 `Dd…`/userId 传 group 报 `kind_mismatch`；开场 probe 失败进 `hint`，补拉到对方消息时补真名；605 + 205 绿，隔离实测 chat_id / open_id 两条路开成且未发消息 | `dsh-plugin/lib/{watch-tool,im,app,index}.js`、`dsh-plugin/tests/{watch-tool,im,app}.test.mjs`、`SKILL.md`、`README.md`、`dsh-plugin/README.md`、`docs/specs/contracts/01-api.md`、`docs/specs/archive/0091-im_watch按精确ID开值班.md`、`CHANGELOG.md` |
 | 2026-12-14 | 1.1.1 发布（0090 DSH 版本声明）：`engines.dsh = ">=0.2.2-rc.5 <0.4.0-0"`，下界是最低实测版本、上界用 `-0` 哨兵挡住 0.4 及其预发布；宿主在不匹配版本上直接拒绝，不再「加载一半」；publish run 49230606349 成功（2m51s），npm latest 1.1.1，tag `v1.1.1`，市场索引指向 | `dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`dsh-plugin/README.md`、`docs/specs/archive/0090-DSH版本声明.md`、`CHANGELOG.md` |
 | 2026-12-14 | 1.1.0 发布（0089 + 0087 + 0088）：DSH 0.3 适配、`workspace_open` 不限调用方、非值守会话工具开关一起进 MINOR；publish run 49219705945 成功（3m2s），npm latest 1.1.0，tag `v1.1.0`，市场索引指向 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`docs/specs/archive/{0087,0088,0089}-*.md` |
 | 2026-12-14 | DSH 0.3 适配（0089，已进 1.1.0）：`requestAuthorized` 三级探测（token → `connection.admit` 只认带 peer → 0.2 `requestRejection` 兜底），路由显式 `auth: "required"`；其余宿主 API 逐项核对兼容；测试 7→12 条、590 + skill 绿、全量 gate 通过 | `dsh-plugin/lib/{panel-auth,index}.js`、`dsh-plugin/tests/panel-auth.test.mjs`、`docs/architecture/01-shape.md`、`dsh-plugin/README.md`、`docs/specs/archive/0089-DSH0.3适配.md`、`docs/implementation/log/2026-12-14.md`、`CHANGELOG.md` |
@@ -49,6 +54,10 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 
 ## 当前断点
 
+- **0091 待发版（2026-12-15）**：`im_watch` 可用飞书 `oc_` / `ou_`、企微 / 钉钉 chat_id 或用户
+  ID 直接开值守，未同步的会话不再要求先面板拉一次；`ou_` 校验成 p2p 才换 `oc_`，换不到回退
+  `ou_` key；不发消息、不批量、歧义不猜的语义不变。单测 / 集成 / 隔离实测通过，缺口：企微 /
+  钉钉 ID 尚未真机实测；发版前跑全量 gate。
 - **1.1.1 已发布（2026-12-14）**：0090 给清单补上 `engines.dsh`，声明支持的宿主版本区间
   `>=0.2.2-rc.5 <0.4.0-0`；无运行时、路由、`state.json` 与配置键改动。npm latest 1.1.1、tag `v1.1.1`。
 - **1.1.0 已发布（2026-12-14）**：0089（DSH 0.3 适配）＋ 0087（`workspace_open` 对所有 DSH

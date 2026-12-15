@@ -457,9 +457,25 @@ export class App {
     if (first && !first.fetched) first = await probe();
     const probeError = first && !first.fetched
       ? String(first.error || first.skipped || "拉取未成功").slice(0, 120) : "";
+    // 新开的私聊可能只有占位 chat_id 当名字：补拉拿到的对方发送者名就是真名（spec 0091）。
+    if (chat.kind !== "group" && (!chat.name || chat.name === chat.chat_id)) {
+      const isSelf = typeof this.poller?.isSelf === "function"
+        ? (sid) => this.poller.isSelf(platform, sid)
+        : (sid) => !!sid && sid === this.selfId(platform);
+      const peer = (Array.isArray(chat.recent) ? chat.recent : []).find((m) => {
+        const label = String(m?.sender_name || "").replace(/\s+/g, " ").trim();
+        return m && m.sender_id && label && !isSelf(m.sender_id);
+      });
+      if (peer) {
+        const label = String(peer.sender_name).replace(/\s+/g, " ").trim().slice(0, 40);
+        chat.name = this.state.uniqueName(platform, label, chat.chat_id);
+      }
+    }
     try {
       const r = await this.turns.open(chat, { reason, probeError });
-      return { ok: !!r.ok, reason: r.reason || "", skipped: r.skipped || "" };
+      const out = { ok: !!r.ok, reason: r.reason || "", skipped: r.skipped || "" };
+      if (probeError) out.probe_error = probeError;
+      return out;
     } catch (e) {
       return { ok: false, reason: String(e?.message || e?.name || e).slice(0, 160) };
     }

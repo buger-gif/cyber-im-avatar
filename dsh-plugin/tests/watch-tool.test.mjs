@@ -138,3 +138,141 @@ test("tool: watchChat throwing becomes a tool refusal, not an exception", async 
   assert.equal(out.reason, "watch_failed");
   assert.match(out.hint, /宿主没装/);
 });
+
+test("tool: an unsynced exact chat_id opens directly without the local list", async () => {
+  const { app, calls } = fakeApp({
+    im: {
+      adapter: () => ({
+        async getChatInfo(id) {
+          return { ok: true, chat_id: id, kind: "group", name: "未同步项目群", mode: "group" };
+        },
+      }),
+    },
+    watchChat: async (...args) => {
+      calls.watch.push(args);
+      return { ok: true, already: false, chat: { name: "未同步项目群" }, open: { ok: true } };
+    },
+  });
+  const out = await watchViaTool(app, { platform: "feishu", chat: "oc_never_synced" });
+  assert.equal(out.ok, true);
+  assert.equal(out.chat_id, "oc_never_synced");
+  assert.deepEqual(calls.watch, [["feishu", "oc_never_synced", {
+    reason: "tool", name: "未同步项目群", kind: "group", workspace: "",
+  }]]);
+});
+
+test("tool: chat metadata kind wins over the p2p default", async () => {
+  const { app } = fakeApp({
+    im: {
+      adapter: () => ({
+        async getChatInfo() {
+          return { ok: true, kind: "group", name: "群", mode: "group" };
+        },
+      }),
+    },
+  });
+  assert.equal((await watchViaTool(app, {
+    platform: "feishu", chat: "oc_never_synced", kind: "p2p",
+  })).reason, "kind_mismatch");
+});
+
+test("tool: a feishu ou_ open_id is normalized to the verified p2p chat", async () => {
+  const { app, calls } = fakeApp({
+    im: {
+      adapter: () => ({
+        async resolveUserChat(id) {
+          return { ok: true, found: true, chat_id: "oc_peer", name: "示例同事", verified: true };
+        },
+      }),
+    },
+    watchChat: async (...args) => {
+      calls.watch.push(args);
+      return { ok: true, already: false, chat: { name: "示例同事" }, open: { ok: true } };
+    },
+  });
+  const out = await watchViaTool(app, { platform: "feishu", chat: "ou_demo_peer" });
+  assert.equal(out.ok, true);
+  assert.equal(out.chat_id, "oc_peer");
+  assert.equal(out.name, "示例同事");
+  assert.deepEqual(calls.watch, [["feishu", "oc_peer", {
+    reason: "tool", name: "示例同事", kind: "p2p", workspace: "",
+  }]]);
+});
+
+test("tool: ou_ falls back to its own key when the lookup fails", async () => {
+  const { app, calls } = fakeApp({
+    im: { adapter: () => ({ async resolveUserChat() { throw new Error("通讯录不可用"); } }) },
+  });
+  const out = await watchViaTool(app, { platform: "feishu", chat: "ou_demo_peer" });
+  assert.equal(out.ok, true);
+  assert.equal(out.chat_id, "ou_demo_peer");
+  assert.equal(calls.watch[0][1], "ou_demo_peer", "回退 key 仍交给 watchChat 建会话");
+  assert.equal(calls.watch[0][2].kind, "p2p");
+});
+
+test("tool: ou_ is a person, so kind=group is a mismatch", async () => {
+  const { app, calls } = fakeApp();
+  const out = await watchViaTool(app, { platform: "feishu", chat: "ou_demo_peer", kind: "group" });
+  assert.equal(out.reason, "kind_mismatch");
+  assert.equal(out.actual_kind, "p2p");
+  assert.equal(calls.watch.length, 0);
+});
+
+test("tool: a resolved oc_ that is locally blocked is not opened", async () => {
+  const { app, calls } = fakeApp({
+    state: {
+      data: { paused: false },
+      listChats: () => [{
+        platform: "feishu", chat_id: "oc_peer", name: "示例同事", kind: "p2p", blocked: true,
+      }],
+    },
+    im: {
+      adapter: () => ({
+        async resolveUserChat() {
+          return { ok: true, found: true, chat_id: "oc_peer", name: "示例同事", verified: true };
+        },
+      }),
+    },
+  });
+  assert.equal((await watchViaTool(app, { platform: "feishu", chat: "ou_demo_peer" })).reason,
+    "blocked");
+  assert.equal(calls.watch.length, 0);
+});
+
+test("tool: wecom / dingtalk exact IDs pass through with a p2p default", async () => {
+  const wecom = fakeApp();
+  const w = await watchViaTool(wecom.app, { platform: "wecom", chat: "zhangsan" });
+  assert.equal(w.ok, true);
+  assert.deepEqual(wecom.calls.watch[0], ["wecom", "zhangsan", {
+    reason: "tool", name: "", kind: "p2p", workspace: "",
+  }]);
+
+  const ding = fakeApp();
+  const d = await watchViaTool(ding.app, { platform: "dingtalk", chat: "cidrDemoGroup001==", kind: "group" });
+  assert.equal(d.ok, true);
+  assert.deepEqual(ding.calls.watch[0], ["dingtalk", "cidrDemoGroup001==", {
+    reason: "tool", name: "", kind: "group", workspace: "",
+  }]);
+  assert.equal((await watchViaTool(ding.app, { platform: "dingtalk", chat: "DdDemoPeer001", kind: "group" })).reason,
+    "kind_mismatch", "钉钉 openDingTalkId 只可能是私聊");
+});
+
+test("tool: a real not_found says so without telling the caller to use chat_id", async () => {
+  const { app } = fakeApp();
+  const out = await watchViaTool(app, { platform: "feishu", chat: "不存在的会话" });
+  assert.equal(out.reason, "not_found");
+  assert.match(out.hint, /没找到该会话/);
+  assert.doesNotMatch(out.hint, /改用 chat_id/);
+});
+
+test("tool: a failed opening probe is surfaced in the hint", async () => {
+  const { app } = fakeApp({
+    watchChat: async () => ({
+      ok: true, already: false, chat: { name: "示例对象 A" },
+      open: { ok: true, probe_error: "身份不可用，已暂停该平台拉取" },
+    }),
+  });
+  const out = await watchViaTool(app, { platform: "feishu", chat: "oc_demo_a" });
+  assert.equal(out.ok, true);
+  assert.match(out.hint, /开场前没拉到最近消息：身份不可用/);
+});

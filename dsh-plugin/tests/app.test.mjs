@@ -8,6 +8,7 @@ import { State } from "../lib/state.js";
 import { Profiles } from "../lib/profiles.js";
 import { App } from "../lib/app.js";
 import { TurnLog } from "../lib/turn-log.js";
+import { watchViaTool } from "../lib/watch-tool.js";
 
 function msg(id, epoch, extra = {}) {
   return {
@@ -17,7 +18,7 @@ function msg(id, epoch, extra = {}) {
   };
 }
 
-function makeApp() {
+function makeApp({ open } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "im-app-"));
   const state = new State(dir);
   state.load();
@@ -30,7 +31,11 @@ function makeApp() {
     busy: () => false,
     snapshot: () => ({}),
     async wake(chat) { calls.wake.push(chat.chat_id); return { ok: true, turn_id: "turn-1" }; },
-    async open(chat) { calls.open.push(chat.chat_id); return { ok: true, started: true }; },
+    async open(chat) {
+      calls.open.push(chat.chat_id);
+      const r = open ? await open(chat) : null;
+      return r || { ok: true, started: true };
+    },
     cancel(platform, chatId) { calls.cancel.push(chatId); return false; },
   };
   const im = {
@@ -1357,4 +1362,38 @@ test("progress card global config and per-chat tri-state are exposed", async () 
     platform: "feishu", chat_id: "oc_progress_group", mode: "inherit",
   });
   assert.equal(out.body.progress_card, null);
+});
+
+test("im_watch opens a never-synced chat_id and binds its opening session", async () => {
+  const { app, state, calls } = makeApp({
+    open: (chat) => { chat.dsh_session = "sess_test"; return { ok: true, started: true }; },
+  });
+  const out = await watchViaTool(app, { platform: "feishu", chat: "oc_never_synced" });
+  assert.equal(out.ok, true);
+  assert.equal(out.already, false);
+  const chat = state.listChats().find((c) => c.chat_id === "oc_never_synced");
+  assert.ok(chat, "state 里生成了这个会话");
+  assert.equal(chat.watching, true);
+  assert.equal(chat.timer, 1);
+  assert.equal(chat.target, true);
+  assert.equal(chat.dsh_session, "sess_test");
+  assert.equal(calls.poll[0].opts.force, true, "开场前补拉一次");
+  assert.equal(calls.open.length, 1);
+
+  const again = await watchViaTool(app, { platform: "feishu", chat: "oc_never_synced" });
+  assert.equal(again.ok, true);
+  assert.equal(again.already, true);
+  assert.equal(calls.open.length, 1, "重复调用不重复开场");
+});
+
+test("openAfterJoin learns a peer name from the opening probe", async () => {
+  const { app, state } = makeApp();
+  const chat = state.ensureChat("feishu", "oc_unnamed", { kind: "p2p" });
+  chat.recent = [
+    { sender_id: "ou_me", sender_name: "我", content: "自己" },
+    { sender_id: "ou_peer", sender_name: "示例同事", content: "对方" },
+  ];
+  const out = await app.openAfterJoin(chat, { reason: "join" });
+  assert.equal(out.ok, true);
+  assert.equal(chat.name, "示例同事", "占位的 chat_id 名字被对方真名替换");
 });
