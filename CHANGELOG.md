@@ -1,8 +1,8 @@
 # Changelog
 
-## 未发布
+## 1.2.0 — 2026-12-15
 
-### im_watch 支持按精确 ID / 飞书 open_id 直接开值守（spec 0091）
+### 1.2.0：im_watch 支持按精确 ID / 飞书 open_id 直接开值守（spec 0091）
 
 > 之前 `im_watch` 只在已同步列表里找会话：没同步过的私聊，传真名或精确 chat_id 都回
 > `not_found`，提示还让人「改用 chat_id」；同一条 `watchChat` 在面板里却能开成功。
