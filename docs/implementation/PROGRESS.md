@@ -5,6 +5,12 @@
 
 ## 更新时间
 
+2026-12-16 — 修复搜索索引迟到导致 @ 静默漏投（0093）：飞书搜索索引实测延迟 30s–7 分钟
+（10:36 的群 @ 到 10:43 才可检索，10:43:13 手动重开面板才补投，迟 434s；96 条命中 median 88s /
+p90 199s / >120s 24 条）。根因：快车道只重读 120s、`last_epoch` 水位挡掉迟索引行、对账 10 分钟
+与触发窗 600s 等长使 `expireOutOfWindow()` 在投递前清空。改：重读窗 900s、触发窗 1800s、水位只挡
+「见过」或「超窗」、`seen` 50 → 200。610 绿，`gate.sh --quick` 全绿。真机项挂账：桌面实例重载
+插件后观察 24h 迟到投递与 `runtime.stream.missed`。
 2026-12-15 — 1.2.0 发布（0091 im_watch 精确 ID 开值守）：`chat` 支持飞书 `oc_` / `ou_`、企微与
 钉钉 chat_id / 用户 ID；本地未同步也直接走 `watchChat`，`ou_` 校验成 p2p 才换 `oc_`，换不到
 回退 `ou_`；开场 probe 失败进 `hint` / `open.probe_error`。605 + 205 绿，隔离实测 chat_id /
@@ -28,6 +34,7 @@ npm latest 1.1.0、tag `v1.1.0`、市场索引已指向；真机项挂账。
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-16 | 搜索索引迟到不再漏 @（0093，未发版）：实测飞书搜索索引延迟 30s–7min，快车道 120s 重读窗把迟到命中永久甩出窗口、`last_epoch` 水位再挡一次、对账 10min 与触发窗 600s 等长又让 `expireOutOfWindow()` 在投递前清空。改重读窗 900s / 触发窗 1800s / 水位只挡见过或超窗 / `seen` 200，610 绿 | `dsh-plugin/lib/poller.js`、`dsh-plugin/lib/state.js`、`dsh-plugin/tests/stream.test.mjs`、`docs/specs/archive/0093-快车道索引延迟漏命中.md`、`docs/specs/contracts/02-storage.md`、`docs/architecture/02-data.md`、`docs/decisions/implemented/0021-账号级消息流.md`、`CHANGELOG.md` |
 | 2026-12-15 | 1.2.0 发布（0091 im_watch 精确 ID / 飞书 open_id 开值守）：先查本地精确 chat_id，未命中按平台 ID 形态直接走 `watchChat`；飞书 `ou_` 换校验过的 p2p `oc_`（失败回退 `ou_` key），企微 / 钉钉 ID 原样交给适配器；未知 ID 默认 p2p，钉钉 `Dd…`/userId 传 group 报 `kind_mismatch`；开场 probe 失败进 `hint`，补拉到对方消息时补真名；605 + 205 绿，隔离实测两条路开成且未发消息；publish run 49492382789 成功（3m10s），npm latest 1.2.0，tag `v1.2.0`，市场索引指向 | `dsh-plugin/lib/{watch-tool,im,app,index}.js`、`dsh-plugin/tests/{watch-tool,im,app}.test.mjs`、`SKILL.md`、`README.md`、`dsh-plugin/README.md`、`docs/specs/contracts/01-api.md`、`docs/specs/archive/0091-im_watch按精确ID开值班.md`、`CHANGELOG.md`、`dsh-plugin/market/index.json` |
 | 2026-12-14 | 1.1.1 发布（0090 DSH 版本声明）：`engines.dsh = ">=0.2.2-rc.5 <0.4.0-0"`，下界是最低实测版本、上界用 `-0` 哨兵挡住 0.4 及其预发布；宿主在不匹配版本上直接拒绝，不再「加载一半」；publish run 49230606349 成功（2m51s），npm latest 1.1.1，tag `v1.1.1`，市场索引指向 | `dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`dsh-plugin/README.md`、`docs/specs/archive/0090-DSH版本声明.md`、`CHANGELOG.md` |
 | 2026-12-14 | 1.1.0 发布（0089 + 0087 + 0088）：DSH 0.3 适配、`workspace_open` 不限调用方、非值守会话工具开关一起进 MINOR；publish run 49219705945 成功（3m2s），npm latest 1.1.0，tag `v1.1.0`，市场索引指向 | `CHANGELOG.md`、`dsh-plugin/package.json`、`dsh-plugin/market/index.json`、`docs/specs/archive/{0087,0088,0089}-*.md` |

@@ -29,12 +29,14 @@ const COMMAND_SCAN_SEC = 60;
 const COMMAND_SCAN_LOOKBACK_SEC = 180;
 
 /**
- * 账号级消息流（spec 0065）：一条搜索覆盖所有值守会话，快车道不再逐会话拉。
- * 窗口留 120 秒，吸收平台 create_time 的分钟精度与索引延迟。
+ * 账号级消息流（spec 0065 / 0093）：一条搜索覆盖所有值守会话，快车道不再逐会话拉。
+ * 重读窗 15 分钟：实测飞书搜索索引延迟 30 秒–7 分钟（2026-12-16：10:51 的四条私聊到
+ * 10:56–10:57 才可检索，10:36 的群 @ 到 10:43 才可检索），只留 120 秒会把迟到的消息
+ * 永久跳出窗口。重复由 `seen` 环与 `recent` 行状态去重，不会重复投递。
  */
-const STREAM_LOOKBACK_SEC = 120;
+const STREAM_LOOKBACK_SEC = 15 * 60;
 /** 停摆后流最多回看多久；更早的记截断，不在启动时一次性回放一堆历史。 */
-const STREAM_MAX_LOOKBACK_SEC = 10 * 60;
+const STREAM_MAX_LOOKBACK_SEC = 15 * 60;
 const STREAM_MAX_PAGES = 4;
 const STREAM_MAX_IDS = 100;
 /**
@@ -52,11 +54,12 @@ const GAP_SLACK_SEC = 2 * 60;
 /** 单轮投递上限；多的留在待投集合里下一轮 drain。 */
 const DELIVER_BATCH = 30;
 /**
- * 触发时间窗（spec 0065 事故复盘）：只处理最近 10 分钟的消息。
- * 更早的消息不进批次、不建会话，记 `skip="out-of-window"` 留档；同时不再回溯
- * `last_epoch` 之前的历史。慢车道的区间读也只回看这么久。
+ * 触发时间窗（spec 0065 事故复盘 / 0093）：只处理最近 30 分钟的消息。
+ * 对账一轮 10 分钟、还会被 `VERIFY_BUDGET_MS` 顺延，窗口必须留两轮余量——否则索引
+ * 迟到的命中刚被对账发现就被 `expireOutOfWindow()` 清空正文，等于永久漏。
+ * 更早的消息不进批次、不建会话，记 `skip="out-of-window"` 留档。
  */
-const TRIGGER_WINDOW_SEC = 10 * 60;
+const TRIGGER_WINDOW_SEC = 30 * 60;
 /** 兜底节流：全局每分钟最多起 5 个会话，超出排队到下一跳（本人指令不受限）。 */
 const WAKE_MAX_PER_MIN = 5;
 /** 值守台单轮最多展示的候选 @；余量写进载荷，游标停在最后一条展示的候选（spec 0078）。 */
@@ -1197,7 +1200,10 @@ export class Poller {
       // 读过的不再分类：账号流与对账都会重读重叠区间（spec 0065）。
       if (advance && seen.has(id)) continue;
       const epoch = Number(m.ts_epoch) || 0;
-      if (floor && epoch < floor) continue;
+      // 水位只挡「见过」或「超出触发窗」的历史（spec 0093）：索引迟到时，同会话后一条
+      // 先被搜到会把 last_epoch 抬过去，迟到的 @ 就永久进不来——见过的照旧跳过，
+      // 没见过的只要还在触发窗内就照常分类。
+      if (floor && epoch < floor && (seen.has(id) || epoch < windowFloor)) continue;
       const stale = !baseline && epoch < windowFloor;
       const isSelf = this.isSelf(platform, m.sender_id);
       const allMode = chat.kind === "group" && chat.wake_mode === "all";

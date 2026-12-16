@@ -200,7 +200,7 @@ test("an incomplete stream backfills the whole window per chat instead of one at
   assert.equal(r.stream.complete, false);
   assert.equal(adapter.atMeCalls, 0, "私聊补拉不依赖 @我 搜索");
   assert.equal(adapter.sinceCalls.length, 1);
-  assert.ok(Math.abs(adapter.sinceCalls[0].since - (t - 120)) < 5, "从窗口起点补拉，不是 poll_since");
+  assert.ok(Math.abs(adapter.sinceCalls[0].since - (t - 900)) < 5, "从窗口起点补拉，不是 poll_since");
   assert.ok(chat.poll_since <= t - 115, "游标压回窗口起点，慢车道还能重读");
   const delivered = turns.wakes.flatMap((w) => w.opts.batch.map((m) => m.msg_id));
   assert.deepEqual([...new Set(delivered)].sort(), ["s1", "s2"], "截断区间里的私聊消息补回来了");
@@ -224,7 +224,7 @@ test("an incomplete stream keeps the platform cursor at the window start", async
   assert.ok(state.data.runtime.stream.since >= t - 5);
 });
 
-test("a complete stream re-reads a 120-second overlap with the previous window", async () => {
+test("a complete stream re-reads a 15-minute overlap with the previous window", async () => {
   const { poller, adapter } = setup();
   watched(poller.state, "feishu", "oc_dm", "p2p");
   adapter.streamResult = { ok: true, complete: true, items: [] };
@@ -233,8 +233,45 @@ test("a complete stream re-reads a 120-second overlap with the previous window",
   const first = adapter.streamCalls[0];
   const second = adapter.streamCalls[1];
   assert.ok(second.start.getTime() >= first.start.getTime(), "窗口只会往后滑");
-  assert.ok(second.start.getTime() <= first.end.getTime() - 100_000,
-    "第二次从上一轮终点前至少 100 秒开始，晚到 / 乱序落库的消息还在窗口里");
+  assert.ok(second.start.getTime() <= first.end.getTime() - 900_000 + 5_000,
+    "第二次从上一轮终点前 15 分钟开始：索引延迟实测可到 7 分钟，迟到的消息还在窗口里");
+});
+
+test("a message indexed eight minutes late is still inside the next window", async () => {
+  const { state, poller, adapter, turns } = setup();
+  const chat = watched(state, "feishu", "oc_dm", "p2p");
+  adapter.streamResult = { ok: true, complete: true, items: [] };
+  await poller.fastCycle();
+  // 真机实测（2026-12-16）搜索索引延迟 30 秒–7 分钟：迟到 8 分钟的消息（留余量）
+  // 必须还在下一跳的重读窗里，否则永远查不回来。
+  const late = nowSec() - 480;
+  adapter.streamResult = {
+    ok: true, complete: true,
+    items: [msg("late", late, {
+      chat_id: "oc_dm", content: "@我 迟到的这条",
+      mentions: [{ id: { open_id: "ou_me" } }],
+    })],
+  };
+  await poller.fastCycle();
+  assert.ok(adapter.streamCalls[1].start.getTime() <= late * 1000, "下一跳的窗口覆盖 8 分钟前的消息");
+  assert.deepEqual(turns.wakes.flatMap((w) => w.opts.batch.map((m) => m.msg_id)), ["late"]);
+  assert.ok(chat.recent.find((m) => m.msg_id === "late").delivered_at > 0);
+});
+
+test("an unseen hit behind the watermark still wakes", async () => {
+  const { poller, adapter, turns, state } = setup();
+  const chat = watched(state, "feishu", "oc_dm", "p2p", { last_epoch: nowSec() - 120 });
+  // 同会话后一条消息先把水位抬过去了，这条 @ 因为索引迟到才被搜到：没被见过就不能挡。
+  adapter.sinceResult = () => ({
+    ok: true, complete: true,
+    messages: [msg("late", nowSec() - 480, {
+      content: "@我 迟到的这条", mentions: [{ id: { open_id: "ou_me" } }],
+    })],
+  });
+  await poller.pollChat("feishu", "oc_dm", { force: true, source: "verify" });
+  assert.equal(turns.wakes.length, 1);
+  assert.equal(turns.wakes[0].opts.batch[0].msg_id, "late");
+  assert.ok(chat.seen.includes("late"));
 });
 
 test("an overflow fetch failure marks the stream unhealthy but keeps the checkpoint", async () => {
@@ -434,12 +471,12 @@ test("an interval read processes every message in the window, not just the first
   assert.equal(chat.recent.find((m) => m.msg_id === "i1").kind, "mention");
 });
 
-test("messages outside the 10-minute window are recorded but never wake", async () => {
+test("messages outside the 30-minute window are recorded but never wake", async () => {
   const { state, poller, adapter, turns } = setup();
-  const chat = watched(state, "feishu", "oc_dm", "p2p", { last_epoch: nowSec() - 1200 });
-  adapter.sinceResult = () => ({ ok: true, complete: true, messages: [msg("old", nowSec() - 660)] });
+  const chat = watched(state, "feishu", "oc_dm", "p2p", { last_epoch: nowSec() - 3600 });
+  adapter.sinceResult = () => ({ ok: true, complete: true, messages: [msg("old", nowSec() - 2100)] });
   await poller.pollChat("feishu", "oc_dm", { force: true, source: "verify" });
-  assert.equal(turns.wakes.length, 0, "11 分钟前的消息超出时间窗");
+  assert.equal(turns.wakes.length, 0, "35 分钟前的消息超出时间窗");
   const row = chat.recent.find((m) => m.msg_id === "old");
   assert.equal(row.state, "ignored");
   assert.equal(row.skip, "out-of-window");
@@ -452,7 +489,7 @@ test("messages outside the 10-minute window are recorded but never wake", async 
   assert.deepEqual(turns.wakes[0].opts.batch.map((m) => m.msg_id), ["new"], "旧消息不随新消息一起发");
 });
 
-test("a hit inside the 10-minute window still wakes", async () => {
+test("a hit inside the 30-minute window still wakes", async () => {
   const { state, poller, adapter, turns } = setup();
   watched(state, "feishu", "oc_dm", "p2p", { last_epoch: nowSec() - 1200 });
   adapter.sinceResult = () => ({
@@ -466,17 +503,21 @@ test("a hit inside the 10-minute window still wakes", async () => {
   assert.equal(turns.wakes[0].opts.batch[0].msg_id, "warm");
 });
 
-test("empty seen ring does not replay messages before the watermark", async () => {
+test("an unseen message behind the watermark is still classified", async () => {
   const { state, poller, adapter, turns } = setup();
-  const chat = watched(state, "feishu", "oc_dm", "p2p", { last_epoch: nowSec() - 400, seen: [] });
+  const chat = watched(state, "feishu", "oc_grp", "group", { last_epoch: nowSec() - 400, seen: [], timer: 1 });
   adapter.sinceResult = () => ({
     ok: true, complete: true,
-    messages: [msg("fresh", nowSec() - 5), msg("old", nowSec() - 500)],
+    messages: [msg("fresh", nowSec() - 5, { content: "@我 新的", mentions: [{ id: { open_id: "ou_me" } }] }), msg("old", nowSec() - 500)],
   });
-  await poller.pollChat("feishu", "oc_dm", { force: true, source: "verify" });
+  await poller.pollChat("feishu", "oc_grp", { force: true, source: "verify" });
   assert.equal(turns.wakes.length, 1);
   assert.deepEqual(turns.wakes[0].opts.batch.map((m) => m.msg_id), ["fresh"]);
-  assert.equal(chat.recent.some((m) => m.msg_id === "old"), false, "水位之前的老消息不再进 recent");
+  // 索引会迟到：同会话后一条先到会抬高水位，迟到的老消息没被见过，仍要进判断。
+  const row = chat.recent.find((m) => m.msg_id === "old");
+  assert.ok(row, "水位之前的未见消息照常落 recent");
+  assert.equal(row.state, "ignored");
+  assert.equal(row.delivered_at, 0);
   assert.ok(chat.seen.includes("old"));
 });
 
@@ -510,7 +551,7 @@ test("old pending rows never ride along with a fresh hit", async () => {
   const now = nowSec();
   state.mergeRecent(chat, [{
     msg_id: "old", sender_id: "ou_other", sender_name: "对方", content: "旧",
-    ts: "t-old", ts_epoch: now - 1200, kind: "dm", state: "new", delivered_at: 0,
+    ts: "t-old", ts_epoch: now - 2400, kind: "dm", state: "new", delivered_at: 0,
   }]);
   adapter.streamResult = { ok: true, complete: true, items: [msg("new", now - 5, { chat_id: "oc_dm" })] };
   await poller.fastCycle();
@@ -526,7 +567,7 @@ test("a chat with only old pending rows does not wake at all", async () => {
   const now = nowSec();
   state.mergeRecent(chat, [{
     msg_id: "old", sender_id: "ou_other", sender_name: "对方", content: "旧",
-    ts: "t-old", ts_epoch: now - 1200, kind: "dm", state: "new", delivered_at: 0,
+    ts: "t-old", ts_epoch: now - 2400, kind: "dm", state: "new", delivered_at: 0,
   }]);
   adapter.streamResult = { ok: true, complete: true, items: [] };
   await poller.fastCycle();

@@ -21,8 +21,9 @@ export const MAX_INTERVAL_MIN = 240;
 export const RECENT_LIMIT = 10;
 /** recent 的硬上限：未投递的命中要保住，突发时允许超过上下文窗口（spec 0065）。 */
 export const RECENT_MAX = 50;
-/** 每会话的「见过」环长度：流与对账都会重读重叠区间，靠它避免重复投递。 */
-export const SEEN_LIMIT = 50;
+/** 每会话的「见过」环长度：流与对账都会重读重叠区间，靠它避免重复投递。
+ *  快车道重读窗 15 分钟（spec 0093），50 个不够去重。 */
+export const SEEN_LIMIT = 200;
 /** 备份节流：state 体积大时每次 save 全量拷贝 .bak 没必要，10 分钟一次足够回滚。 */
 const BAK_MIN_INTERVAL_MS = 10 * 60 * 1000;
 /** 非值守会话的壳：30 天没动静就删掉，下次被发现在线时按默认值重建（spec 0075）。 */
