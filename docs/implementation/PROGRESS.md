@@ -5,13 +5,15 @@
 
 ## 更新时间
 
+2026-12-16 — 1.2.1 发布（0092 + 0093 + 0094）：索引迟到不再漏投 @、停机追平、面板鉴权认 peer，
+`README.md` 与面板补「叫醒要多久」。611 绿，publish run 49712722741 成功，npm latest 1.2.1，
+tag `v1.2.1`，市场索引已指向。真机挂账：桌面端热挂看 401 横幅；隔离实例停 20 分钟再恢复。
 2026-12-16 — 停机追平与漏投可见（0094）：0093 的重读窗只算「一跳」，起点被
 `STREAM_MAX_LOOKBACK_SEC`（15 分钟）夹到 `now-15min`，宿主睡眠 / 重载 20 分钟叠加 7 分钟索引
 延迟就整段掉出窗外；过期行又被 `expireOutOfWindow()` 清空正文，面板只剩标签、无法人工补。
 改：追平窗 15 分钟 → 2 小时（更久才 `truncated_at` + `@我` 兜底）、落后超一窗的那一跳
-`page-limit` 4 → 12（避免翻不完退化成 69 个会话逐会话补拉）、过期行保留
-`content` / `reply_to` / `quote` 并记 `missed_at`。稳态请求量不变（一跳一次、一页、实测 2.6s）。
-85 条 stream/state 绿。真机项挂账：隔离实例停 20 分钟再恢复，确认停摆期间消息投递且延迟 < 12 分钟。
+`page-limit` 4 → 12（避免退化成 69 个会话逐会话补拉）、过期行保留正文并记 `missed_at`。
+稳态请求量不变（一跳一次、一页、实测 2.6s）。85 条 stream/state 绿。真机挂账：隔离实例停 20 分钟再恢复。
 2026-12-16 — 修复搜索索引迟到导致 @ 静默漏投（0093）：飞书搜索索引实测延迟 30s–7 分钟
 （10:36 的群 @ 到 10:43 才可检索，10:43:13 手动重开面板才补投，迟 434s；96 条命中 median 88s /
 p90 199s / >120s 24 条）。根因：快车道只重读 120s、`last_epoch` 水位挡掉迟索引行、对账 10 分钟
@@ -47,6 +49,7 @@ npm latest 1.1.0、tag `v1.1.0`、市场索引已指向；真机项挂账。
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-16 | 1.2.1 发布（0092 + 0093 + 0094）：0093 重读窗 120s→900s、触发窗 600s→1800s、`seen` 50→200；0094 追平窗 15min→2h、`page-limit` 4→12、过期行保留正文并记 `missed_at`；0092 面板鉴权认 WebServer 裁决的 peer，401 改 400ms 重试 + tick 自愈；README 与面板补「叫醒要多久」；611 tests 全绿，publish run 49712722741 成功，npm latest 1.2.1，tag `v1.2.1`，市场索引指向 | `dsh-plugin/lib/{poller,state,panel-auth,index}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/{client.template,client}.js`、`dsh-plugin/tests/{stream,state,panel-auth}.test.mjs`、`README.md`、`dsh-plugin/README.md`、`docs/specs/archive/009{2,3,4}-*.md`、`docs/specs/contracts/02-storage.md`、`docs/architecture/02-data.md`、`CHANGELOG.md`、`dsh-plugin/market/index.json` |
 | 2026-12-16 | 搜索索引迟到不再漏 @（0093，未发版）：实测飞书搜索索引延迟 30s–7min，快车道 120s 重读窗把迟到命中永久甩出窗口、`last_epoch` 水位再挡一次、对账 10min 与触发窗 600s 等长又让 `expireOutOfWindow()` 在投递前清空。改重读窗 900s / 触发窗 1800s / 水位只挡见过或超窗 / `seen` 200，610 绿 | `dsh-plugin/lib/poller.js`、`dsh-plugin/lib/state.js`、`dsh-plugin/tests/stream.test.mjs`、`docs/specs/archive/0093-快车道索引延迟漏命中.md`、`docs/specs/contracts/02-storage.md`、`docs/architecture/02-data.md`、`docs/decisions/implemented/0021-账号级消息流.md`、`CHANGELOG.md` |
 | 2026-12-15 | 面板鉴权认 peer（0092，未发版）：热拔插插件后不再出现「面板会话失效」横幅。根因是插件自调 `connection.admit` 在 Cordis 下抛 `cannot get property "connection.authentication" without inject`，兜底恒失败、只剩桌面壳冻结的旧 token；改为认 `webServer` 裁决的 peer（handler 第三参数），老宿主仍走 token / `requestRejection`。面板 401 取消自动 reload，改 400ms 重试一次 + 错误条跟 tick 自愈。隔离实例 0.3.0-rc.2：带 cookie 无 token → 200 + `auth-dsh`；无 cookie → 纯文本 401；`node --test` 全绿 | `dsh-plugin/lib/{panel-auth,index}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/{client.template,client}.js`、`dsh-plugin/tests/panel-auth.test.mjs`、`docs/specs/archive/0092-面板鉴权认WebServer裁决的peer.md`、`CHANGELOG.md` |
 | 2026-12-15 | 1.2.0 发布（0091 im_watch 精确 ID / 飞书 open_id 开值守）：先查本地精确 chat_id，未命中按平台 ID 形态直接走 `watchChat`；飞书 `ou_` 换校验过的 p2p `oc_`（失败回退 `ou_` key），企微 / 钉钉 ID 原样交给适配器；未知 ID 默认 p2p，钉钉 `Dd…`/userId 传 group 报 `kind_mismatch`；开场 probe 失败进 `hint`，补拉到对方消息时补真名；605 + 205 绿，隔离实测两条路开成且未发消息；publish run 49492382789 成功（3m10s），npm latest 1.2.0，tag `v1.2.0`，市场索引指向 | `dsh-plugin/lib/{watch-tool,im,app,index}.js`、`dsh-plugin/tests/{watch-tool,im,app}.test.mjs`、`SKILL.md`、`README.md`、`dsh-plugin/README.md`、`docs/specs/contracts/01-api.md`、`docs/specs/archive/0091-im_watch按精确ID开值班.md`、`CHANGELOG.md`、`dsh-plugin/market/index.json` |
