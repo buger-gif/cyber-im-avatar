@@ -14,6 +14,23 @@ test("token 命中时放行，来源是 token", () => {
   assert.equal(requestAuthorized(req({ "x-im-token": TOKEN }), TOKEN, null), "token");
 });
 
+test("handler 收到 peer 时直接放行：token 过期、connection 缺失也照放", () => {
+  assert.equal(requestAuthorized(req({ "x-im-token": TOKEN.slice(1) }), TOKEN, null, PEER), "dsh");
+  assert.equal(requestAuthorized(req(), TOKEN, null, PEER), "dsh");
+});
+
+test("peer 优先于自调 admit：Cordis 下 admit 抛 without inject 也不影响放行", () => {
+  const connection = {
+    admit: () => { throw new Error('cannot get property "connection.authentication" without inject'); },
+  };
+  assert.equal(requestAuthorized(req(), TOKEN, connection, PEER), "dsh");
+});
+
+test("peer 为空（undefined / null）时退回旧路径，不把空 peer 当放行", () => {
+  assert.equal(requestAuthorized(req(), TOKEN, null, undefined), null);
+  assert.equal(requestAuthorized(req(), TOKEN, null, null), null);
+});
+
 test("token 命中时不再问 DSH（DSH 拒绝也照放）", () => {
   const connection = { admit: () => ({ rejection: 401 }) };
   assert.equal(requestAuthorized(req({ "x-im-token": TOKEN }), TOKEN, connection), "token");

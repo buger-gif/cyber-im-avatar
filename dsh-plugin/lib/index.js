@@ -115,9 +115,11 @@ export const WATCH_TOOL = {
   },
 };
 
-// ---- 启动诊断（临时；定位完撤掉）-------------------------------------------
+// ---- 启动诊断 -------------------------------------------------------------
+// 只留两条极轻的痕迹：宿主 apply（= 插件被重新挂载）与第一次靠 DSH 会话放行。
+// 面板每次加载都回写的 boot 快照在 0092 定位完之后拆掉了：桌面壳的 boot 注入在启动时
+// 冻结，这本就是上游行为，不需要每次加载都写一份 7MB 级的日志。
 const BOOT_LOG = "boot-inject.jsonl";
-const CLIENT_BOOT_LOG = "client-boot.jsonl";
 
 function bootLog(file, record) {
   try {
@@ -125,23 +127,6 @@ function bootLog(file, record) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     appendFileSync(join(dir, file), `${JSON.stringify(record)}\n`);
   } catch { /* 诊断失败不影响主流程 */ }
-}
-
-/** 从 index 注入表里取出桌面端真正发给页面的 boot 图，只看本插件那一行。 */
-function bootRowSnapshot(table) {
-  const boot = table.find((row) => row.kind === "global" && row.name === "__DSH_BOOT__")?.value;
-  if (!boot || !Array.isArray(boot.entries)) return { hasBoot: false };
-  const row = boot.entries.find((r) => r.id === "dsh-cyber-im-avatar") || null;
-  const batches = Array.isArray(boot.batches) ? boot.batches : [];
-  const batch = batches.find((b) => Array.isArray(b.entries) && b.entries.includes("dsh-cyber-im-avatar")) || null;
-  return {
-    hasBoot: true,
-    rev: boot.rev,
-    rows: boot.entries.length,
-    hasRow: !!row,
-    row: row && { url: row.url, rev: row.rev, immediately: row.immediately === true, inject: row.inject || [] },
-    batch: batch && { phase: batch.phase, n: batch.entries.length },
-  };
 }
 
 let state = null;
@@ -376,14 +361,14 @@ function send(res, status, obj) {
   res.end(data);
 }
 
-async function handler(req, res) {
+async function handler(req, res, peer) {
   if (!isLoopbackAddr(req.socket && req.socket.remoteAddress)) {
     return send(res, 403, { error: "loopback only" });
   }
   if (!hostIsLocal(req.headers.host) || !originOk(req)) {
     return send(res, 403, { error: "cross-origin denied" });
   }
-  const auth = requestAuthorized(req, TOKEN, connection);
+  const auth = requestAuthorized(req, TOKEN, connection, peer);
   if (!auth) return send(res, 401, { error: "not authenticated; refresh the page or reopen the window" });
   if (auth === "dsh" && !authLogged) {
     authLogged = true;
@@ -406,12 +391,6 @@ async function handler(req, res) {
     } catch (e) {
       return send(res, 400, { error: "bad body: " + (e && e.message) });
     }
-  }
-
-  // 启动诊断：客户端半把「自己看到的那次启动」写回来（临时，定位完撤掉）。
-  if (path === "/api/debug/boot") {
-    bootLog(CLIENT_BOOT_LOG, { at: new Date().toISOString(), event: "client-apply", ...body });
-    return send(res, 200, { ok: true });
   }
 
   const inst = await boot();
@@ -516,12 +495,6 @@ function mount(ctx) {
       webCtx.on("webserver/index-inject", (table) => {
         table.push({ kind: "global", name: "IM_STANDIN_API", value: PREFIX });
         table.push({ kind: "global", name: "IM_STANDIN_TOKEN", value: TOKEN });
-        // 微任务里再读：此时本轮 index-inject 的所有监听器都已把行写进 table。
-        queueMicrotask(() => bootLog(BOOT_LOG, {
-          at: new Date().toISOString(),
-          event: "inject",
-          ...bootRowSnapshot(table),
-        }));
       });
       // auth 显式写死：DSH 0.3 起 WebRoute 自带鉴权策略、默认 required，不声明就靠默认值，
       // 默认值一动插件就静默换语义。0.2 的 register() 只判重复路径，这个字段被忽略。

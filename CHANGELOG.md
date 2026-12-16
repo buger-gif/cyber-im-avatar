@@ -27,6 +27,27 @@
   「超出触发窗」的历史，没见过的迟到消息照常分类；`seen` 环 50 → 200 条（15 分钟重读窗要
   靠它去重）。慢车道 10 分钟发现节奏、一条流 O(1) 不变。
 
+### 修复：热拔插插件后面板长时间 401（spec 0092）
+
+> 在 DSH 桌面端热挂本插件后，面板顶部长出「面板会话失效，刷新页面或重开窗口再试」，
+> 刷新也不消失——页面手里的 token 是桌面壳启动时冻结的旧值，而插件的 DSH 会话兜底在
+> 0.3 上恒抛错。
+
+- 根因：插件自己又判了一遍鉴权。`connection.admit(req)` 在 Cordis 下读派生服务
+  `connection.authentication`，调用方 ctx 没 inject 就抛
+  `cannot get property "connection.authentication" without inject`，被 catch 成 `null`；
+  于是只剩 `x-im-token`，热挂换了 token 后每个请求都 401（隔离实例 0.3.0-rc.2 复现：
+  带 DSH cookie 也返回插件的 401 JSON，不带 cookie 才是 DSH 路由闸的纯文本 401）。
+- 改法：认 DSH 已经做过的裁决——`webserver/authorize` 放行时会把 peer 作为 handler
+  第三参数给下来，插件拿到非空 peer 就直接放行，不再自调 `admit`；不传 peer 的老宿主
+  仍走原来的 token / `requestRejection` 路径。
+- 面板侧：401 不再自动 `location.reload()`（桌面壳的 boot 注入启动即冻结，刷新救不回来，
+  只会清掉面板状态），改为 400ms 后重试一次；错误条带重试入口时跟着 60 秒 tick 自愈，
+  目标 / 人物这类不常驻轮询的加载器不会再把旧横幅一直挂着。
+- 顺手拆掉定位用的临时诊断：`/api/debug/boot` 端点、客户端每次加载回写的 boot 快照
+  （`logs/client-boot.jsonl`，本机已 7.4MB）与 index 注入表快照日志都删了；
+  `logs/boot-inject.jsonl` 只留 `host-apply` 与首次 `auth-dsh` 两条轻量痕迹。
+
 ## 1.2.0 — 2026-12-15
 
 ### 1.2.0：im_watch 支持按精确 ID / 飞书 open_id 直接开值守（spec 0091）

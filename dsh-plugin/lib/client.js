@@ -298,22 +298,28 @@ window.__ModuleLoader__.load({
     // 免得同机别的页面顺着路径瞎试。拿不到说明页面还没刷新过新版。
     var tk = (typeof window !== "undefined" && window.IM_STANDIN_TOKEN) || "";
     if (tk) init.headers["x-im-token"] = tk;
-    return fetch(API + path, init).then(function (r) {
-      if (r.status === 401) {
-        // DSH 重启后 token 会换，老页面还拿着旧值。自动刷一次把新 token 带进来；
-        // 加个计数，避免 token 真对不上时无限刷新。
-        try {
-          var key = "ims_tok_reload";
-          var n = parseInt(sessionStorage.getItem(key) || "0", 10);
-          if (n < 1) {
-            sessionStorage.setItem(key, String(n + 1));
-            location.reload();
-          }
-        } catch (e) { /* 无痕模式等拿不到 sessionStorage，就只提示 */ }
-        return { error: "面板会话失效，刷新页面或重开窗口再试", auth: true };
-      }
-      try { sessionStorage.removeItem("ims_tok_reload"); } catch (e) { /* ignore */ }
-      return r.json();
+    // 401 不再自动 reload：桌面壳的 boot 注入在启动时就冻结，刷新拿不到新 token，
+    // 重载只会把面板状态清掉、还是 401。等一次重试兜住插件热挂 / 宿主重启那一瞬，
+    // 仍不行就交给错误条和 60 秒 tick 自愈。
+    function once() {
+      return fetch(API + path, init).then(function (r) {
+        if (r.status === 401) return { denied: true };
+        return { data: r.json() };
+      });
+    }
+    function attempt() {
+      return once().then(function (r) {
+        return r.denied ? r : r.data;
+      });
+    }
+    return attempt().then(function (first) {
+      if (!first || first.denied !== true) return first;
+      return new Promise(function (resolve) { setTimeout(resolve, 400); }).then(attempt).then(function (second) {
+        if (second && second.denied === true) {
+          return { error: "面板会话失效，刷新页面或重开窗口再试", auth: true };
+        }
+        return second;
+      });
     });
   }
 
@@ -4145,6 +4151,11 @@ window.__ModuleLoader__.load({
     // ---- 事件 -----------------------------------------------------------
     function tick() {
       if (S.dead) return;
+      // 错误条带重试入口时跟着 tick 自愈：目标 / 人物这类加载器不常驻轮询，
+      // 失败一次就会一直挂着旧横幅（插件热挂、宿主重启后的那一次 401）。
+      if (S.connError && S.connError.retry) {
+        try { S.connError.retry(); } catch (e) { /* 重试函数自己会重新记错误 */ }
+      }
       // 体检页是低频动作：不跟 60 秒轮询刷新，只在切页签或点按钮时取一次。
       if (S.tab !== "status") loadStatus();
       if (S.tab === "service") { loadChats(); loadDuty(); }
@@ -4452,78 +4463,7 @@ window.__ModuleLoader__.load({
 		 * immediately. The right-sidebar services are requested dynamically; if
 		 * they never arrive the plugin stays as a seat that reports unavailable.
 		 */
-		/**
-		 * 启动诊断（临时）：把客户端半看到的这次启动写回宿主 `logs/client-boot.jsonl`。
-		 * 回答三件事：本插件那一行在不在页面拿到的 boot 图里、模块系统记了什么导入错误、
-		 * Loader 里各 entry 的 fiber 状态。
-		 */
-		function reportBoot(ctx) {
-			const ID = "dsh-cyber-im-avatar";
-			const read = (fn, fallback) => { try { return fn(); } catch (e) { return fallback; } };
-			try {
-				const boot = window.__DSH_BOOT__ || {};
-				const rows = Array.isArray(boot.entries) ? boot.entries : [];
-				const row = rows.find((r) => r.id === ID) || null;
-				const loader = read(() => ctx && ctx.loader, null)
-					|| read(() => ctx && ctx.root && ctx.root.loader, null)
-					|| read(() => ctx && typeof ctx.get === "function" ? ctx.get("loader") : null, null)
-					|| read(() => ctx && ctx.root && typeof ctx.root.get === "function" ? ctx.root.get("loader") : null, null);
-			const modules = read(() => (loader && loader.internal)
-				|| (ctx && (ctx.modules || (ctx.root && ctx.root.modules)))
-				|| null, null);
-				const entries = read(() => ctx && ctx.loader
-					? [...ctx.loader.entries()].map((e) => ({
-						name: e.options.name,
-						fiber: !!e.fiber,
-						state: e.fiber ? e.fiber.state : null
-					}))
-					: null, "unreadable");
-				const snapshot = read(() => modules && modules.entries && modules.entries.state
-					? modules.entries.state.getSnapshot() : null, "unreadable");
-				const importError = read(() => {
-					if (!modules || typeof modules.importError !== "function") return "no-api";
-					const err = modules.importError(ID);
-					return err ? String(err.message || err) : null;
-				}, "unreadable");
-				const has = (map) => read(() => !!(map && typeof map.has === "function" && map.has(ID)), "unreadable");
-				const api = window.IM_STANDIN_API || "/plugins/im-standin";
-				const token = window.IM_STANDIN_TOKEN || "";
-				fetch(api + "/api/debug/boot", {
-					method: "POST",
-					headers: { "content-type": "application/json", "x-im-token": token },
-					body: JSON.stringify({
-						t: Math.round(performance.now()),
-						ready: document.readyState,
-						hasBoot: !!boot.entries,
-						bootRev: boot.rev,
-						bootRows: rows.length,
-						hasRow: !!row,
-						row: row && {
-							url: row.url,
-							rev: row.rev,
-							immediately: row.immediately === true,
-							inject: row.inject || []
-						},
-						modules: {
-							hasLoader: !!loader,
-							hasInternal: !!(loader && loader.internal),
-							hasModules: !!modules,
-							importError,
-							hasFactory: has(modules && modules.factories),
-							hasLoadCache: has(modules && modules.loadCache),
-							graphRow: has(modules && modules.graphRows),
-							entryFailures: snapshot && Array.isArray(snapshot.failures)
-								? snapshot.failures.filter((f) => f && f.id === ID) : snapshot
-						},
-						entries: entries
-					}),
-					keepalive: true
-				}).catch(() => {});
-			} catch (e) { /* 诊断失败不影响主流程 */ }
-		}
-
 		function apply(ctx) {
-			reportBoot(ctx);
 			if (window.IMStandinPanel) window.IMStandinPanel.openSession = makeJump(ctx);
 
 			mountSeatUI(ctx);
