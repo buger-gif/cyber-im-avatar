@@ -131,12 +131,12 @@
 | msg_id | string | 平台消息 ID；企微无 ID 时是复合指纹 |
 | sender_id | string | 发送者 ID |
 | sender_name | string | 发送者展示名 |
-| content | string | 正文；仅 `new` / `opened` 的非 `out` 消息保留，其余为空（群里非 @ 的 `fyi`、私聊只认 @ 时的闲聊都恒为 `ignored`，实际不会多存）|
+| content | string | 正文；仅 `new` / `opened` 的非 `out` 消息、以及 `skip="out-of-window"` 的过期行保留，其余为空（群里非 @ 的 `fyi`、私聊只认 @ 时的闲聊都恒为 `ignored`，实际不会多存；过期行保留正文是为了面板可人工补投，spec 0094）|
 | ts | string | 平台时间戳原样 |
 | ts_epoch | number | 归一 epoch |
 | kind | string | `dm` / `mention` / `fyi` / `out` / `cmd`（`service` 仅存量数据）；私聊只认 @ 时，非 @ 消息记 `fyi`，被 @ 的仍记 `dm`；`cmd` = 本人 @ 自己（私聊或群聊）、对替身说的话（进批次唤醒，但不算待回），其它自己发的仍记 `out` |
 | state | string | `new` / `opened` / `replied` / `ignored`；`cmd` 非 baseline 时记 `new`（进批次，但不进 `isPendingMessage`） |
-| skip | string | 没进唤醒批次的原因码，只在真的没叫醒时写：`baseline`（首次基线）/ `no-mention`（关注程度只盯 @我，这条没 @ 到本人）/ `you-replied`（这条之后本人自己发过话，视为已处理）；进批次的行为空串，老数据缺省为空串 |
+| skip | string | 没进唤醒批次的原因码，只在真的没叫醒时写：`baseline`（首次基线）/ `no-mention`（关注程度只盯 @我，这条没 @ 到本人）/ `you-replied`（这条之后本人自己发过话，视为已处理）/ `out-of-window`（发现时已超出触发窗，正文保留、可人工补投）；进批次的行为空串，老数据缺省为空串 |
 | msg_type | string | 平台消息类型（`text` / `image` / `file` / `post` …）；老数据缺省为空 |
 | app_link | string | 平台提供的“在 IM 客户端打开”链接（飞书 `message_app_link`）；没有为空。写端（spec 0076）飞书只存链接里的 `position` 为 `app_pos`，读回按 `platform + chat_id` 重建完整链接；非飞书平台原样保留 |
 | media_id | string | 平台结构化媒体键（企微 `media_id`；飞书从 content 解析出的 `img_`/`file_` key，多个逗号分隔） |
@@ -144,10 +144,11 @@
 | reply_to | string | 这条消息引用的原消息 ID（飞书 `reply_to`）；空串=没有引用或平台不提供（spec 0053）；与 `content` 同生命周期，正文清空时一起清空 |
 | quote | object/null | 被引用的原消息：`msg_id` / `sender_id` / `sender_name` / `content` / `ts` / `msg_type`（正文截 800 字）；取不到为 null。与 `content` 同生命周期，正文清空时它一起清空 |
 | delivered_at | number | 投递时刻（epoch 秒，0=还没交给 agent）。载荷写进 DSH 会话后才落标记，失败不写、下一轮重试；`recent` 淘汰只保护 `delivered_at=0` 的命中 |
+| missed_at | number | 被判定 `out-of-window` 的时刻（epoch 秒，spec 0094）；只在过期行上写，其余缺省不写 |
 
 老 state 缺字段按默认补：`last_msg_id` 为空串，`msg_type` / `app_link` / `media_id` / `reply_to`
 为空串，`media_paths` 为空数组，`quote` / `gap` 为 null，`last_reset` 为 `{at:0, reason:""}`，
-`last_warm_at` / `verified_at` / `poll_since` / `delivered_at` 为 0，`seen` 为空数组；不改变存量
+`last_warm_at` / `verified_at` / `poll_since` / `delivered_at` / `missed_at` 为 0，`seen` 为空数组；不改变存量
 会话行为。老字段 `last_wake_epoch` 读进来直接丢弃，不需要迁移脚本。
 
 待回口径：`dm` / `mention` / `service`，以及 `wake_mode="all"` 群里的 `fyi`；`isPendingMessage()` 一处定义，`pendingCount` / `pendingMessages` / `counts()` 共用。

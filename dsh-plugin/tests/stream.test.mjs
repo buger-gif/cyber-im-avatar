@@ -274,6 +274,25 @@ test("an unseen hit behind the watermark still wakes", async () => {
   assert.ok(chat.seen.includes("late"));
 });
 
+test("a twenty-minute stall still reads the whole gap", async () => {
+  const { poller, adapter, turns, state } = setup();
+  const chat = watched(state, "feishu", "oc_dm", "p2p");
+  const t = nowSec();
+  // 上一轮停在 20 分钟前（睡眠 / 宿主重载），索引又晚了 7 分钟。
+  // 重读窗从「停机前那一轮再往前 15 分钟」起，而不是被夹到 now-15min。
+  state.data.runtime.stream = { since: t - 1200, at: t - 1200, ok: true, error: "" };
+  adapter.streamResult = {
+    ok: true, complete: true,
+    items: [msg("stalled", t - 1000, { chat_id: "oc_dm", content: "停机期间来的" })],
+  };
+  await poller.fastCycle();
+  const start = adapter.streamCalls[0].start.getTime() / 1000;
+  assert.ok(start <= t - 1200 - 895, "从 20 分钟前再往前一个重读窗开始读");
+  assert.equal(turns.wakes.length, 1, "停机期间的消息照样叫醒");
+  assert.ok(chat.recent.some((m) => m.msg_id === "stalled"));
+  assert.equal(state.data.runtime.stream.truncated_at, 0, "20 分钟停摆不算截断");
+});
+
 test("an overflow fetch failure marks the stream unhealthy but keeps the checkpoint", async () => {
   const { state, poller, adapter } = setup();
   const chat = watched(state, "feishu", "oc_dm", "p2p");

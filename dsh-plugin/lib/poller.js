@@ -35,8 +35,13 @@ const COMMAND_SCAN_LOOKBACK_SEC = 180;
  * 永久跳出窗口。重复由 `seen` 环与 `recent` 行状态去重，不会重复投递。
  */
 const STREAM_LOOKBACK_SEC = 15 * 60;
-/** 停摆后流最多回看多久；更早的记截断，不在启动时一次性回放一堆历史。 */
-const STREAM_MAX_LOOKBACK_SEC = 15 * 60;
+/**
+ * 停摆后流最多回看多久（spec 0094）：15 分钟重读窗只盖得住「一跳内的索引延迟」，
+ * 停机 20 分钟叠加 7 分钟索引延迟就整段掉出窗外，那一段永远读不到。这里放到 2 小时
+ * （8 个重读窗），两小时内恢复都能整段追平；更久才记 `truncated_at` 并走 @ 兜底。
+ * 稳态仍是一跳一次、一页；只有停摆后的第一跳会多翻页。
+ */
+const STREAM_MAX_LOOKBACK_SEC = 2 * 60 * 60;
 const STREAM_MAX_PAGES = 4;
 const STREAM_MAX_IDS = 100;
 /**
@@ -489,6 +494,9 @@ export class Poller {
       : Math.max(0, now - STREAM_LOOKBACK_SEC);
     // 停摆超过 10 分钟：只回看 10 分钟，更早的记一笔截断，不假装读过。
     const capped = since > 0 && since < now - STREAM_MAX_LOOKBACK_SEC;
+    // 追平跨度超过一个重读窗（停摆 > 15 分钟）：这一跳翻更多页，别让它因为翻不完
+    // 退化成逐会话补拉（69 个会话一次尖峰）。稳态仍是 STREAM_MAX_PAGES 页。
+    const wide = since > 0 && since < now - STREAM_LOOKBACK_SEC;
     const ids = targets.map((c) => c.chat_id);
     // 单次过滤列表别太长：超过 100 个会话就分批发，别静默丢后半截。
     const chunks = [];
@@ -501,7 +509,7 @@ export class Poller {
       try {
         one = await adapter.searchMessages({
           chatIds: chunk, start: new Date(start * 1000), end: new Date(now * 1000),
-          pageLimit: STREAM_MAX_PAGES,
+          pageLimit: wide ? STREAM_MAX_PAGES * 3 : STREAM_MAX_PAGES,
         });
       } catch (e) {
         one = { ok: false, error: `${e?.name || "Error"}: ${e?.message || e}` };

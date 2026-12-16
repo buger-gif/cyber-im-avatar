@@ -518,7 +518,10 @@ function normalizeMessage(m) {
   const state = RECENT_STATES.includes(m.state) ? m.state : "new";
   // 正文只在「还没处理」时保留；全量模式的 fyi 也要能带给 agent，
   // 所以按 state 收口而不是按 kind。mention 模式下 fyi 恒为 ignored，不会多存。
-  const keepBody = (state === "new" || state === "opened") && kind !== "out";
+  // 例外：out-of-window 的过期行保留正文（spec 0094），否则重载 state 时又被清空，
+  // 面板就永远看不见漏了什么。
+  const keepBody = ((state === "new" || state === "opened") && kind !== "out")
+    || m.skip === "out-of-window";
   return {
     msg_id: String(m.msg_id),
     sender_id: String(m.sender_id || ""),
@@ -539,6 +542,8 @@ function normalizeMessage(m) {
     quote: keepBody ? normalizeQuote(m.quote) : null,
     // 0 = 还没交给 agent；成功写进 DSH 会话后落时间（spec 0065）。
     delivered_at: Number(m.delivered_at) || 0,
+    // 被判定过期的时刻（spec 0094）；0 = 没被判过期。
+    missed_at: Number(m.missed_at) || 0,
   };
 }
 
@@ -989,11 +994,11 @@ export class State {
       if (!m || m.delivered_at) continue;
       if (!(m.state === "new" || m.state === "opened")) continue;
       if ((Number(m.ts_epoch) || 0) >= floor) continue;
+      // 正文保留（spec 0094）：过期只表示「不再自动叫醒」，不表示「当作没发生」。
+      // 面板要能看见漏了什么、漏在哪个会话，人才能手动补。
       m.state = "ignored";
       m.skip = "out-of-window";
-      m.content = "";
-      m.reply_to = "";
-      m.quote = null;
+      m.missed_at = Number(at) || Date.now() / 1000;
       n += 1;
     }
     return n;

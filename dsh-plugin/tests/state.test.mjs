@@ -496,6 +496,7 @@ test("old state without last_msg_id / media fields loads with safe defaults", ()
   assert.deepEqual(Object.keys(chat.recent[0]), [
     "msg_id", "sender_id", "sender_name", "content", "ts", "ts_epoch", "kind", "state", "skip",
     "msg_type", "app_link", "media_id", "media_paths", "reply_to", "quote", "delivered_at",
+    "missed_at",
   ]);
   assert.equal(chat.recent[0].skip, "", "老数据没有 skip，读出来是空串");
   assert.equal(chat.recent[0].msg_type, "");
@@ -797,7 +798,8 @@ test("expireOutOfWindow records stale pending rows without delivering them", () 
   const old = chat.recent.find((m) => m.msg_id === "old");
   assert.equal(old.state, "ignored");
   assert.equal(old.skip, "out-of-window");
-  assert.equal(old.content, "");
+  assert.equal(old.content, "旧", "过期不清正文：面板要能看见漏了什么（spec 0094）");
+  assert.ok(old.missed_at > 0);
   assert.deepEqual(state.pendingUndelivered(chat).map((m) => m.msg_id), ["fresh"]);
 });
 
