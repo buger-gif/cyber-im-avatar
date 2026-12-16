@@ -3762,8 +3762,8 @@ window.__ModuleLoader__.load({
         if (!enabled.length) {
           return h("div", { class: "ims-hint", text: "账号消息流：该平台不支持，保持逐会话读。" });
         }
-        var win = Math.round(((S.status.poll && S.status.poll.trigger_window_sec) || 600) / 60);
-        return h("div", null, enabled.map(function (p) {
+        var win = Math.round(((S.status.poll && S.status.poll.trigger_window_sec) || 1800) / 60);
+        var lines = enabled.map(function (p) {
           var st = streams[p];
           if (!st.at) return h("div", { class: "ims-hint",
             text: "账号消息流（" + (labels[p] || p) + "）：还没跑过（宿主启动后第一轮开始）。" });
@@ -3771,10 +3771,17 @@ window.__ModuleLoader__.load({
             ? "账号消息流（" + (labels[p] || p) + "）失败，已降级为逐会话读：" + (st.error || "")
             : "账号消息流（" + (labels[p] || p) + "）：读 " + (st.scanned || 0) + " 条 · 命中 " +
               (st.matched || 0) + " 条 · 只处理最近 " + win + " 分钟" +
-              (st.truncated_at ? " · 曾截断（@ 已单独兜底）" : "");
+              (st.truncated_at ? " · 曾截断（@ 已单独兜底）" : "") +
+              (st.missed ? " · 已补 " + st.missed + " 条" : "");
           return h("div", { class: "ims-hint" + (st.ok === false ? " ims-err" : ""),
             text: line + " · " + fmtTime(st.at) });
-        }));
+        });
+        lines.push(h("div", { class: "ims-hint", text:
+          "叫醒要多久：平台消息搜索靠索引，索引本身有 30 秒–7 分钟延迟——" +
+          "多数消息 1 分钟内叫醒，迟的时候 5–10 分钟，最长约 11 分钟。" +
+          "超时间窗（" + win + " 分钟）的会记「超时间窗」，正文保留可手动补；" +
+          "宿主睡眠 / 插件重载后，两小时内的消息会整段追平。" }));
+        return h("div", null, lines);
       }
       function scanHint() {
         var scan = (S.status && S.status.poll && S.status.poll.command_scan) || null;
