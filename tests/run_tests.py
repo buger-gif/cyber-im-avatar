@@ -1298,6 +1298,30 @@ def test_skill_docs_clean():
     bookkeeping = [word for word in ("自动测试", "真机", "实测", "本机没有", "测试流水")
                    if word in skill]
     check("技能文档不含验证流水与本机测试状态", not bookkeeping, f"words={bookkeeping}")
+    access = os.path.join(ROOT, "dsh-plugin", "lib", "tool-access.js")
+    if os.path.exists(access):
+        src = open(access, encoding="utf-8").read()
+
+        def js_names(name):
+            hit = re.search(
+                r"export const " + name + r" = Object\.freeze\(\[(.*?)\]\);", src, re.S)
+            return re.findall(r'"([^"]+)"', hit.group(1)) if hit else []
+        gated = [name for name in js_names("PLUGIN_TOOL_NAMES")
+                 if name not in js_names("ALWAYS_AVAILABLE_TOOL_NAMES")]
+        start = skill.find("非值守会话工具")
+        end = skill.find("看不到时不要假装调用", start)
+        section = skill[start:end] if start >= 0 and end > start else ""
+        missing_tools = [name for name in gated if f"`{name}`" not in section]
+        check("技能列出的受限工具与插件注册表一致",
+              bool(gated) and re.search(r"`session_send`\s*始终保留", section)
+              and not missing_tools
+              and not re.search(r"其中\s*\d+\s*个", section),
+              f"缺 {missing_tools} gated={gated}")
+    impl = sorted(set(re.findall(r"\b(?:profiles|state|turns|prompt)\.[A-Z][A-Z0-9_]+\b", skill)))
+    check("技能文档不含实现符号", not impl, f"leaks={impl[:5]}")
+    repo_refs = sorted(set(re.findall(
+        r"(?:dsh-plugin|docs|scripts)/[A-Za-z0-9_./-]+\.(?:md|py|mjs)", skill)))
+    check("技能文档不引用仓库文件路径", not repo_refs, f"leaks={repo_refs[:5]}")
 
 
 def test_plugin_polling():

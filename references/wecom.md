@@ -66,7 +66,7 @@
 - 消息媒体：image / file / voice / video 可用 `message files get` 取回；sticker 只标
   `[表情]`，不下载。
 - 引用原文、表情回执、卡片、群成员数：没有可用命令。也读不到 @ 信息（没有 mentions，
-  也拿不到本人显示名），所以「只盯 @我」用不了，面板按 `dsh-plugin/README.md` §已知限制 把它置灰；群只能
+  也拿不到本人显示名），所以「只盯 @我」用不了，面板把它置灰；群只能
   「全部消息」或「不盯」，默认不盯。加入值守时如果旧值是 `mention`，会落到 `all` 并给
   一句提示，不会静默空转。
 - 每条响应都带 `security_notice` 和 `extra_identity_context`，后者含身份声明，

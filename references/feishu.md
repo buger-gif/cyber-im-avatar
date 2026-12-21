@@ -98,7 +98,7 @@ lark-cli im +messages-send --chat-id oc_xxx --as user --content \
 2. **不要一上来拉全量会话**。本人账号可能有 2000+ 会话、翻 100 页还没到底。
    顺序应该是：`+search-user` 找人 → `+feed-shortcut-list` 取最近 → 最后才全量兜底（限页）。
 3. **不要用 `+chat-messages-list` 的返回直接当正文**：正文可能在 `data.messages[].content`，
-   旧版本在 `body.items[].body.content`，脚本双路径兜底；拿不到再走 `+messages-mget`。
+   旧版本在 `body.items[].body.content`；拿不到再走 `+messages-mget`。
 
 ## 字段位置
 
