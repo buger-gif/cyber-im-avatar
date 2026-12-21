@@ -51,6 +51,7 @@ export const POST_ROUTES = {
   "/api/targets/profile": "targetProfile",
   "/api/persons/profile": "personProfile",
   "/api/chat/session/reset": "chatSessionReset",
+  "/api/chat/session/pin": "chatSessionPin",
   "/api/chat/wake": "chatWake",
   "/api/chat/send-mode": "chatSendMode",
   "/api/chat/progress": "chatProgress",
@@ -178,6 +179,7 @@ export class App {
     out.last_wake_at = Number(chat.last_wake_at) || 0;
     out.blocked = !!chat.blocked;
     out.watching = !!chat.watching;
+    out.session_pinned = chat.session_pinned === true;
     // 面板看的是实际生效值：未值守或老数据没有单点值时跟随新建默认。
     out.send_mode = chat.send_mode || this.defaultSendMode();
     out.pending = this.state.pendingCount(chat);
@@ -243,6 +245,20 @@ export class App {
     const chat = this.state.ensureChat(platform, chatId, {});
     const oldEff = workspaces.resolveForChat(chat).path || "";
     const newEff = workspaces.resolveForChat({ workspace: ws }).path || "";
+    if (chat.session_pinned) {
+      if (!oldEff || newEff !== oldEff) return { ok: false, reason: "session_pinned" };
+      // 固定会话的工作区就是会话 cwd：即使请求路径本来为空，也别把显式绑定抹掉。
+      const pinned = oldEff;
+      if (chat.workspace !== pinned) {
+        chat.workspace = pinned;
+        this.state.save();
+      }
+      return {
+        ok: true, workspace: pinned, effective: pinned,
+        title: workspaces.resolveForChat({ workspace: pinned }).title || "",
+        changed: false, interrupted: false,
+      };
+    }
     const changed = oldEff !== newEff;
     let interrupted = false;
     if (changed) {
@@ -1062,6 +1078,7 @@ export class App {
     const file = sid ? sessions.sessionFile(sid, ws.path || "") : "";
     return {
       ok: true, session_id: sid, workspace: ws, session_path: file,
+      pinned: chat.session_pinned === true,
       dsh: publicConfig(this.state.data.config, this.hostReady()).resolved,
     };
   }
@@ -1070,6 +1087,8 @@ export class App {
     const platform = body.platform;
     const chatId = body.chat_id;
     if (!platform || !chatId) return { ok: false, reason: "bad_request" };
+    const existing = this.state.getChat(platform, chatId);
+    if (existing?.session_pinned) return { ok: false, reason: "session_pinned" };
     const old = (this.state.getChat(platform, chatId) || {}).dsh_session || "";
     let interrupted = false;
     if (body.workspace) {
@@ -1090,6 +1109,96 @@ export class App {
     // 未值守 / 屏蔽 / 宿主未就绪不强行开，只回报原因，解绑结果不受影响（spec 0028）。
     const open = (chat.watching && !chat.blocked) ? await this.openAfterJoin(chat) : null;
     return { ok: true, previous: old, interrupted, open, chat: this.publicChat(chat) };
+  }
+
+  /**
+   * 把值守固定到一个已存在的 DSH 会话（spec 0099）。
+   * 空 session_id = 解除固定并保留当前会话。只读 list 校验，不 resume、不跑 turn。
+   */
+  async chatSessionPin(q, body = {}) {
+    const platform = body?.platform;
+    const chatId = body?.chat_id;
+    const rawSid = body?.session_id;
+    if (typeof platform !== "string" || typeof chatId !== "string" ||
+        typeof rawSid !== "string" || !platform || !chatId) {
+      return { ok: false, reason: "bad_request" };
+    }
+    const chat = this.state.getChat(platform, chatId);
+    if (!chat) return { ok: false, reason: "not_found" };
+    const previous = chat.dsh_session || "";
+    const sid = rawSid.trim();
+    if (!sid) {
+      if (chat.session_pinned) {
+        chat.session_pinned = false;
+        this.state.save();
+      }
+      return {
+        ok: true, pinned: false, session_id: previous, previous,
+        interrupted: false, chat: this.publicChat(chat),
+      };
+    }
+    if (sid.length > 200 || /[\s\u0000-\u001f\u007f]/.test(sid)) {
+      return { ok: false, reason: "bad_session_id" };
+    }
+    const controller = this.turns?.sessionController;
+    if (!this.hostReady() || typeof controller?.list !== "function") {
+      return { ok: false, reason: "host_unavailable" };
+    }
+    let listed;
+    try {
+      listed = await controller.list({}, undefined);
+    } catch {
+      return { ok: false, reason: "host_unavailable" };
+    }
+    const items = Array.isArray(listed?.items) ? listed.items : [];
+    const row = items.find((s) => String(s?.sessionId || "") === sid);
+    if (!row) return { ok: false, reason: "session_not_found" };
+    if (row.parentSessionId || row.origin) return { ok: false, reason: "session_not_assignable" };
+    if (row.agentAvailable !== true) return { ok: false, reason: "session_unavailable" };
+    for (const other of this.state.listChats()) {
+      if (other !== chat && String(other.dsh_session || "") === sid) {
+        return { ok: false, reason: "session_in_use" };
+      }
+    }
+    const cwd = workspaces.normalize(row.cwd || "");
+    if (!cwd) return { ok: false, reason: "workspace_missing" };
+
+    if (previous === sid) {
+      // 已经在这个会话上（自动绑定转固定，或重复固定）：不打断在飞轮，不清轮次与首轮标记。
+      chat.session_pinned = true;
+      chat.workspace = cwd;
+      if (chat.duty?.state === "closing") duty.cancelClosing(chat, { reason: "固定已有会话" });
+      if (chat.last_error === "session_pinned_missing") chat.last_error = "";
+      if (chat.last_turn?.reason === "session_pinned_missing") {
+        chat.last_turn = { ok: null, reason: "", at: 0 };
+      }
+      this.state.save();
+      return {
+        ok: true, pinned: true, session_id: sid, previous,
+        interrupted: false, chat: this.publicChat(chat),
+      };
+    }
+
+    const interrupted = !!this.turns.cancel?.(platform, chatId, "session_pin");
+    this.state.setSession(chat, sid);
+    chat.wake = chat.wake || {};
+    chat.wake.active = false;
+    chat.wake.failed = false;
+    chat.wake.turn_id = "";
+    chat.last_reset = { at: 0, reason: "" };
+    chat.session_pinned = true;
+    chat.workspace = cwd;
+    if (chat.duty?.state === "closing") duty.cancelClosing(chat, { reason: "固定已有会话" });
+    // 上一段绑定留下的「固定会话找不到」不是新绑定的结果。
+    if (chat.last_error === "session_pinned_missing") chat.last_error = "";
+    if (chat.last_turn?.reason === "session_pinned_missing") {
+      chat.last_turn = { ok: null, reason: "", at: 0 };
+    }
+    this.state.save();
+    return {
+      ok: true, pinned: true, session_id: sid, previous,
+      interrupted, chat: this.publicChat(chat),
+    };
   }
 
   async chatWake(q, body) {

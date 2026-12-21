@@ -585,6 +585,45 @@ test("old state gets warm/reset defaults; setSession records the reset reason", 
   assert.equal(chat.last_reset.reason, "idle");
 });
 
+test("session_pinned defaults false, requires a bound session, and is version-2 storage", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "im-state-pin-"));
+  fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({
+    version: 2,
+    chats: {
+      "feishu:oc_old": {
+        platform: "feishu", chat_id: "oc_old", name: "旧会话", kind: "p2p",
+        watching: true, recent: [],
+      },
+      "feishu:oc_pinned": {
+        platform: "feishu", chat_id: "oc_pinned", name: "已固定", kind: "p2p",
+        watching: true, dsh_session: "session-existing", session_pinned: true, recent: [],
+      },
+      "feishu:oc_stale": {
+        platform: "feishu", chat_id: "oc_stale", name: "空绑定", kind: "p2p",
+        watching: true, dsh_session: "", session_pinned: true, recent: [],
+      },
+    },
+  }, null, 2));
+  const state = new State(dir);
+  state.load();
+  assert.equal(STATE_VERSION, 2, "固定字段不需要提升状态版本");
+  assert.equal(state.data.version, 2);
+  assert.equal(state.getChat("feishu", "oc_old").session_pinned, false);
+  assert.equal(state.getChat("feishu", "oc_pinned").session_pinned, true);
+  assert.equal(state.getChat("feishu", "oc_stale").session_pinned, false, "无 dsh_session 时归一为 false");
+
+  state.save();
+  const raw = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
+  assert.equal(raw.chats["feishu:oc_old"].session_pinned, undefined, "默认 false 不落盘");
+  assert.equal(raw.chats["feishu:oc_stale"].session_pinned, undefined);
+  assert.equal(raw.chats["feishu:oc_pinned"].session_pinned, true);
+  const again = new State(dir);
+  again.load();
+  assert.equal(again.getChat("feishu", "oc_old").session_pinned, false);
+  assert.equal(again.getChat("feishu", "oc_pinned").session_pinned, true);
+  assert.equal(again.getChat("feishu", "oc_pinned").dsh_session, "session-existing");
+});
+
 test("version 1 DMs migrate to wake_mode=all once and keep an explicit mention afterwards", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "im-state-wake-"));
   fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({

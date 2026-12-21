@@ -9,6 +9,7 @@ import { Profiles } from "../lib/profiles.js";
 import { App } from "../lib/app.js";
 import { TurnLog } from "../lib/turn-log.js";
 import { watchViaTool } from "../lib/watch-tool.js";
+import * as workspaces from "../lib/workspaces.js";
 
 function msg(id, epoch, extra = {}) {
   return {
@@ -24,7 +25,7 @@ function makeApp({ open } = {}) {
   state.load();
   const profiles = new Profiles(dir);
   const turnLog = new TurnLog(dir);
-  const calls = { send: [], wake: [], open: [], cancel: [], poll: [], fetchThread: [] };
+  const calls = { send: [], wake: [], open: [], cancel: [], cancelReasons: [], poll: [], fetchThread: [] };
   const turns = {
     hostReady: () => true,
     isActive: () => false,
@@ -36,7 +37,11 @@ function makeApp({ open } = {}) {
       const r = open ? await open(chat) : null;
       return r || { ok: true, started: true };
     },
-    cancel(platform, chatId) { calls.cancel.push(chatId); return false; },
+    cancel(platform, chatId, reason) {
+      calls.cancel.push(chatId);
+      calls.cancelReasons.push(reason || "");
+      return false;
+    },
   };
   const im = {
     adapter: () => ({
@@ -102,6 +107,28 @@ function makeApp({ open } = {}) {
   };
   const app = new App({ state, im, poller, turns, profiles, turnLog, logger: { error() {}, warn() {}, info() {} } });
   return { dir, state, profiles, app, calls, poller, turnLog };
+}
+
+function sessionRow(sessionId, cwd, extra = {}) {
+  return {
+    sessionId, cwd, agentAvailable: true, running: false, blank: false,
+    parentSessionId: "", origin: "", updatedAt: 1, ...extra,
+  };
+}
+
+function listSessions(app, rows, fail = false) {
+  app.turns.sessionController = {
+    list: async () => {
+      if (fail) throw new Error("host down");
+      return { items: rows };
+    },
+  };
+}
+
+function pinChat(app, body) {
+  return app.handle("/api/chat/session/pin", "POST", null, {
+    platform: "feishu", chat_id: "oc_pin", ...body,
+  });
 }
 
 test("GET /api/status exposes panel fields and clamps config", async () => {
@@ -1016,6 +1043,367 @@ test("reset reports running instead of silently doing nothing when a live turn h
   assert.equal(out.body.open.ok, true);
   assert.equal(out.body.open.skipped, "running");
   assert.equal(chat.dsh_session, "", "解绑照常生效");
+});
+
+test("pinning the current auto-bound session only marks pinned and exposes it in reads", async () => {
+  const { app, state, calls, dir } = makeApp();
+  const chat = state.ensureChat("feishu", "oc_pin", { name: "固定对象", kind: "p2p" });
+  const cwd = workspaces.normalize(dir);
+  chat.watching = true;
+  chat.target = true;
+  chat.dsh_session = "session-auto";
+  chat.workspace = cwd;
+  chat.session_turns = 3;
+  chat.prompt_session = "session-auto";
+  chat.session_bound_at = 123;
+  chat.last_warm_at = 456;
+  chat.last_warm_ok = true;
+  chat.last_reset = { at: 123, reason: "idle" };
+  chat.wake = { at: 10, failed: true, turn_id: "old-turn", active: false };
+  listSessions(app, [sessionRow("session-auto", cwd)]);
+
+  let out = await pinChat(app, { session_id: "  session-auto  " });
+  assert.equal(out.body.ok, true);
+  assert.equal(out.body.pinned, true);
+  assert.equal(out.body.session_id, "session-auto");
+  assert.equal(out.body.previous, "session-auto");
+  assert.equal(out.body.interrupted, false);
+  assert.equal(out.body.chat.session_pinned, true);
+  assert.equal(chat.session_pinned, true);
+  assert.equal(chat.dsh_session, "session-auto");
+  assert.equal(chat.session_turns, 3, "同一会话不清轮数");
+  assert.equal(chat.prompt_session, "session-auto", "同一会话不丢首轮标记");
+  assert.equal(chat.session_bound_at, 123, "不改绑定时刻");
+  assert.equal(chat.last_warm_at, 456);
+  assert.equal(chat.last_warm_ok, true);
+  assert.deepEqual(chat.last_reset, { at: 123, reason: "idle" });
+  assert.deepEqual(chat.wake, { at: 10, failed: true, turn_id: "old-turn", active: false });
+  assert.deepEqual(calls.cancel, []);
+  assert.deepEqual(calls.wake, []);
+  assert.deepEqual(calls.open, []);
+
+  out = await pinChat(app, { session_id: "session-auto" });
+  assert.equal(out.body.ok, true);
+  assert.equal(out.body.pinned, true);
+  assert.equal(out.body.interrupted, false);
+  assert.deepEqual(calls.cancel, [], "重复固定同一会话幂等且不打断");
+
+  const chats = await app.handle("/api/chats", "GET");
+  const row = chats.body.items.find((c) => c.platform === "feishu" && c.chat_id === "oc_pin");
+  assert.equal(row.session_pinned, true);
+  const sess = await app.handle("/api/chat/session", "GET",
+    new URLSearchParams({ platform: "feishu", chat_id: "oc_pin" }));
+  assert.equal(sess.body.pinned, true);
+  assert.equal(sess.body.session_id, "session-auto");
+});
+
+test("rebinding to another session cancels the old turn and resets first-turn state", async () => {
+  const { app, state, calls, dir } = makeApp();
+  const cwd = workspaces.normalize(dir);
+  const chat = state.ensureChat("feishu", "oc_pin", { name: "改绑对象", kind: "p2p" });
+  chat.watching = true;
+  chat.target = true;
+  chat.dsh_session = "session-old";
+  chat.workspace = cwd;
+  chat.session_turns = 5;
+  chat.prompt_session = "session-old";
+  chat.session_bound_at = 100;
+  chat.last_warm_at = 200;
+  chat.last_warm_ok = false;
+  chat.last_reset = { at: 50, reason: "workspace" };
+  chat.wake = { at: 99, failed: true, turn_id: "old-turn", active: true };
+  chat.duty.state = "closing";
+  chat.duty.decided_at = 200;
+  chat.duty.close_at = 300;
+  chat.last_error = "session_pinned_missing";
+  chat.last_turn = { ok: false, reason: "session_pinned_missing", at: 99 };
+  listSessions(app, [sessionRow("session-new", cwd)]);
+  app.turns.cancel = (platform, chatId, reason) => {
+    calls.cancel.push(chatId);
+    calls.cancelReasons.push(reason || "");
+    return true;
+  };
+
+  const before = Date.now() / 1000;
+  const out = await pinChat(app, { session_id: "session-new" });
+  assert.equal(out.body.ok, true);
+  assert.equal(out.body.pinned, true);
+  assert.equal(out.body.session_id, "session-new");
+  assert.equal(out.body.previous, "session-old");
+  assert.equal(out.body.interrupted, true);
+  assert.deepEqual(calls.cancel, ["oc_pin"]);
+  assert.deepEqual(calls.cancelReasons, ["session_pin"]);
+  assert.deepEqual(calls.wake, []);
+  assert.deepEqual(calls.open, []);
+  assert.equal(chat.dsh_session, "session-new");
+  assert.equal(chat.session_pinned, true);
+  assert.ok(chat.session_bound_at >= before);
+  assert.equal(chat.session_turns, 0);
+  assert.equal(chat.prompt_session, "");
+  assert.equal(chat.last_warm_at, 0);
+  assert.equal(chat.last_warm_ok, null);
+  assert.equal(chat.wake.active, false);
+  assert.equal(chat.wake.failed, false);
+  assert.equal(chat.wake.turn_id, "");
+  assert.deepEqual(chat.last_reset, { at: 0, reason: "" });
+  assert.equal(chat.workspace, cwd);
+  assert.equal(chat.duty.state, "watch");
+  assert.equal(chat.duty.close_at, 0);
+  assert.equal(chat.last_error, "");
+  assert.deepEqual(chat.last_turn, { ok: null, reason: "", at: 0 });
+});
+
+test("unpinning keeps the current session and all of its counters", async () => {
+  const { app, state, calls, dir } = makeApp();
+  const cwd = workspaces.normalize(dir);
+  const chat = state.ensureChat("feishu", "oc_pin", { name: "解除对象", kind: "p2p" });
+  chat.watching = true;
+  chat.target = true;
+  chat.dsh_session = "session-keep";
+  chat.workspace = cwd;
+  chat.session_pinned = true;
+  chat.session_turns = 4;
+  chat.prompt_session = "session-keep";
+  chat.session_bound_at = 111;
+  chat.last_warm_at = 222;
+  chat.last_warm_ok = true;
+  chat.last_reset = { at: 5, reason: "idle" };
+  chat.wake = { at: 6, failed: true, turn_id: "turn", active: true };
+  const before = JSON.stringify(chat);
+
+  let out = await pinChat(app, { session_id: "   " });
+  assert.equal(out.body.ok, true);
+  assert.equal(out.body.pinned, false);
+  assert.equal(out.body.session_id, "session-keep");
+  assert.equal(out.body.previous, "session-keep");
+  assert.equal(out.body.interrupted, false);
+  assert.equal(out.body.chat.session_pinned, false);
+  assert.equal(chat.session_pinned, false);
+  const after = JSON.parse(JSON.stringify(chat));
+  const expected = JSON.parse(before);
+  expected.session_pinned = false;
+  assert.deepEqual(after, expected, "解除固定只改 session_pinned");
+  assert.deepEqual(calls.cancel, []);
+  assert.deepEqual(calls.wake, []);
+  assert.deepEqual(calls.open, []);
+
+  out = await pinChat(app, { session_id: "" });
+  assert.equal(out.body.ok, true, "对未固定会话解除仍幂等成功");
+  assert.equal(out.body.pinned, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(chat)), expected);
+});
+
+test("pin rejects invalid requests and targets without changing state", async () => {
+  const cases = [
+    { name: "missing platform", mutate: (b) => { delete b.platform; }, reason: "bad_request" },
+    { name: "non-string platform", mutate: (b) => { b.platform = 7; }, reason: "bad_request" },
+    { name: "missing chat_id", mutate: (b) => { delete b.chat_id; }, reason: "bad_request" },
+    { name: "empty chat_id", mutate: (b) => { b.chat_id = ""; }, reason: "bad_request" },
+    { name: "missing session_id", mutate: (b) => { delete b.session_id; }, reason: "bad_request" },
+    { name: "non-string session_id", mutate: (b) => { b.session_id = 42; }, reason: "bad_request" },
+    { name: "space in id", mutate: (b) => { b.session_id = "session bad"; }, reason: "bad_session_id" },
+    { name: "newline in id", mutate: (b) => { b.session_id = "session\nbad"; }, reason: "bad_session_id" },
+    { name: "control char in id", mutate: (b) => { b.session_id = "session\u0007bad"; }, reason: "bad_session_id" },
+    { name: "id too long", mutate: (b) => { b.session_id = "s".repeat(201); }, reason: "bad_session_id" },
+    { name: "chat not found", mutate: (b) => { b.chat_id = "oc_missing"; }, reason: "not_found" },
+    { name: "host not ready", hostReady: false, rows: () => [], reason: "host_unavailable" },
+    { name: "no session controller", noController: true, rows: () => [], reason: "host_unavailable" },
+    { name: "list rejected", rows: () => [], listFail: true, reason: "host_unavailable" },
+    {
+      name: "session not found",
+      rows: (dir) => [sessionRow("session-other", dir)],
+      reason: "session_not_found",
+    },
+    {
+      name: "subagent session",
+      rows: (dir) => [sessionRow("session-new", dir, { origin: "subagent" })],
+      reason: "session_not_assignable",
+    },
+    {
+      name: "parented session",
+      rows: (dir) => [sessionRow("session-new", dir, { parentSessionId: "session-parent" })],
+      reason: "session_not_assignable",
+    },
+    {
+      name: "agent unavailable",
+      rows: (dir) => [sessionRow("session-new", dir, { agentAvailable: false })],
+      reason: "session_unavailable",
+    },
+    {
+      name: "session used by another auto-bound chat",
+      other: "session-new",
+      rows: (dir) => [sessionRow("session-new", dir)],
+      reason: "session_in_use",
+    },
+    {
+      name: "session used by another pinned chat",
+      other: "session-new",
+      otherPinned: true,
+      rows: (dir) => [sessionRow("session-new", dir)],
+      reason: "session_in_use",
+    },
+    {
+      name: "session has no cwd",
+      rows: () => [sessionRow("session-new", "")],
+      reason: "workspace_missing",
+    },
+    {
+      name: "session cwd is gone",
+      rows: (dir) => [sessionRow("session-new", path.join(dir, "gone"))],
+      reason: "workspace_missing",
+    },
+  ];
+  for (const tc of cases) {
+    const { app, state, calls, dir } = makeApp();
+    const cwd = workspaces.normalize(dir);
+    const chat = state.ensureChat("feishu", "oc_pin", { name: "固定对象", kind: "p2p" });
+    Object.assign(chat, {
+      watching: true, target: true, dsh_session: "session-old", workspace: cwd,
+      session_turns: 2, prompt_session: "session-old", session_pinned: false,
+    });
+    const other = state.ensureChat("feishu", "oc_other", { name: "别处", kind: "p2p" });
+    if (tc.other) other.dsh_session = tc.other;
+    if (tc.otherPinned) other.session_pinned = true;
+    if (tc.rows) listSessions(app, tc.rows(dir), !!tc.listFail);
+    if (tc.hostReady === false) app.turns.hostReady = () => false;
+    if (tc.noController) app.turns.sessionController = null;
+    const body = { platform: "feishu", chat_id: "oc_pin", session_id: "session-new" };
+    if (tc.mutate) tc.mutate(body);
+    const before = JSON.stringify(state.data);
+    const out = await app.handle("/api/chat/session/pin", "POST", null, body);
+    assert.equal(out.status, 200, tc.name);
+    assert.equal(out.body.ok, false, tc.name);
+    assert.equal(out.body.reason, tc.reason, tc.name);
+    assert.equal(JSON.stringify(state.data), before, tc.name + " 不得改状态");
+    assert.deepEqual(calls.cancel, [], tc.name + " 不得打断在飞轮");
+    assert.deepEqual(calls.wake, [], tc.name + " 不得唤醒");
+    assert.deepEqual(calls.open, [], tc.name + " 不得开场");
+  }
+});
+
+test("a pinned chat refuses reset and a different workspace without touching its state", async () => {
+  const { app, state, calls, dir } = makeApp();
+  const cwd = workspaces.normalize(dir);
+  const chat = state.ensureChat("feishu", "oc_pin", { name: "固定对象", kind: "p2p" });
+  chat.watching = true;
+  chat.target = true;
+  chat.dsh_session = "session-pin";
+  chat.session_pinned = true;
+  chat.workspace = cwd;
+  chat.session_turns = 3;
+  chat.prompt_session = "session-pin";
+  state.mergeRecent(chat, [msg("m_pin", Date.now() / 1000)]);
+  const otherDir = fs.mkdtempSync(path.join(os.tmpdir(), "im-other-ws-"));
+  const other = workspaces.normalize(otherDir);
+  assert.notEqual(other, cwd);
+
+  let before = JSON.stringify(state.data);
+  let out = await app.handle("/api/chat/session/reset", "POST", null,
+    { platform: "feishu", chat_id: "oc_pin" });
+  assert.equal(out.body.ok, false);
+  assert.equal(out.body.reason, "session_pinned");
+  assert.equal(JSON.stringify(state.data), before);
+  assert.deepEqual(calls.cancel, []);
+
+  out = await app.handle("/api/chat/session/reset", "POST", null,
+    { platform: "feishu", chat_id: "oc_pin", workspace: other });
+  assert.equal(out.body.ok, false);
+  assert.equal(out.body.reason, "session_pinned", "reset 的 workspace 也不得绕过固定");
+  assert.equal(JSON.stringify(state.data), before);
+  assert.deepEqual(calls.cancel, []);
+
+  out = await app.handle("/api/chat/workspace", "POST", null,
+    { platform: "feishu", chat_id: "oc_pin", workspace: other });
+  assert.equal(out.body.ok, false);
+  assert.equal(out.body.reason, "session_pinned");
+  assert.equal(JSON.stringify(state.data), before);
+  assert.deepEqual(calls.cancel, []);
+
+  out = await app.handle("/api/watch", "POST", null,
+    { platform: "feishu", chat_id: "oc_pin", name: "固定对象", kind: "p2p",
+      watching: true, workspace: other });
+  assert.equal(out.body.ok, false);
+  assert.equal(out.body.reason, "session_pinned");
+  assert.equal(JSON.stringify(state.data), before);
+  assert.deepEqual(calls.cancel, []);
+  assert.deepEqual(calls.open, []);
+
+  out = await app.handle("/api/chat/wake", "POST", null,
+    { platform: "feishu", chat_id: "oc_pin", workspace: other });
+  assert.equal(out.body.ok, false);
+  assert.equal(out.body.reason, "session_pinned");
+  assert.equal(JSON.stringify(state.data), before);
+  assert.deepEqual(calls.wake, [], "换工作区拒绝时不得唤醒");
+
+  out = await app.handle("/api/chat/workspace", "POST", null,
+    { platform: "feishu", chat_id: "oc_pin", workspace: cwd });
+  assert.equal(out.body.ok, true);
+  assert.equal(out.body.changed, false);
+  assert.equal(chat.workspace, cwd);
+  assert.deepEqual(calls.cancel, []);
+
+  out = await app.handle("/api/chat/wake", "POST", null,
+    { platform: "feishu", chat_id: "oc_pin" });
+  assert.equal(out.body.ok, true, "不带工作区的手动处理照常走固定会话");
+  assert.deepEqual(calls.wake, ["oc_pin"]);
+});
+
+test("pinning clears a closing duty back to watch", async () => {
+  const { app, state, dir } = makeApp();
+  const cwd = workspaces.normalize(dir);
+  const chat = state.ensureChat("feishu", "oc_pin", { name: "收尾对象", kind: "p2p" });
+  chat.watching = true;
+  chat.target = true;
+  chat.dsh_session = "session-auto";
+  chat.workspace = cwd;
+  chat.duty.state = "closing";
+  chat.duty.decided_at = 100;
+  chat.duty.close_at = 200;
+  listSessions(app, [sessionRow("session-auto", cwd)]);
+  const out = await pinChat(app, { session_id: "session-auto" });
+  assert.equal(out.body.ok, true);
+  assert.equal(chat.duty.state, "watch");
+  assert.equal(chat.duty.close_at, 0);
+  assert.match(chat.duty.reason, /固定已有会话/);
+});
+
+test("pin survives unwatch, block and rejoin; rejoin still opens the chat", async () => {
+  const { app, state, calls } = makeApp();
+  const chat = state.ensureChat("feishu", "oc_pin", { name: "固定对象", kind: "p2p" });
+  chat.watching = true;
+  chat.target = true;
+  chat.timer = 1;
+  chat.dsh_session = "session-pin";
+  chat.session_pinned = true;
+
+  let out = await app.handle("/api/unwatch", "POST", null,
+    { platform: "feishu", chat_id: "oc_pin" });
+  assert.equal(out.body.ok, true);
+  assert.equal(chat.watching, false);
+  assert.equal(chat.session_pinned, true);
+  assert.equal(chat.dsh_session, "session-pin");
+
+  out = await app.handle("/api/watch", "POST", null,
+    { platform: "feishu", chat_id: "oc_pin", name: "固定对象", kind: "p2p", watching: true });
+  assert.equal(out.body.ok, true);
+  assert.equal(chat.watching, true);
+  assert.equal(chat.session_pinned, true);
+  assert.equal(chat.dsh_session, "session-pin");
+  assert.deepEqual(calls.open, ["oc_pin"], "重新加入照常在（固定）会话里开场");
+
+  out = await app.handle("/api/chat/block", "POST", null,
+    { platform: "feishu", chat_id: "oc_pin", blocked: true });
+  assert.equal(out.body.ok, true);
+  assert.equal(chat.blocked, true);
+  assert.equal(chat.session_pinned, true);
+  assert.equal(chat.dsh_session, "session-pin");
+
+  out = await app.handle("/api/chat/block", "POST", null,
+    { platform: "feishu", chat_id: "oc_pin", blocked: false });
+  assert.equal(out.body.ok, true);
+  assert.equal(chat.blocked, false);
+  assert.equal(chat.session_pinned, true);
+  assert.equal(chat.dsh_session, "session-pin");
 });
 
 test("switching mode on a watched chat with no session opens one", async () => {

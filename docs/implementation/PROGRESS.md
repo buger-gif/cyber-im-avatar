@@ -5,6 +5,7 @@
 
 ## 更新时间
 
+2026-12-21 — 固定已有会话值守（0099，未发版）：值守详情可固定 / 换绑 / 解除固定到已有普通 DSH 会话（`chats[].session_pinned`，默认 false、state 版本仍 2）；固定态不保温、不因闲置 / 丢失 / 换工作区重开、不自动退役或收尾，解析缺失 / 被别的宿主锁 / 无工作区时明确失败且保留绑定与待回；新增 `POST /api/chat/session/pin`、面板入口与契约，655 + 214 绿。真机未验，见挂账 23。
 2026-12-21 — 注入后的载荷瘦身（0098，未发版）：投影已确认的工作本 / 人物档案从载荷删去路径与“已附原文”标记（快照题头保留类别 / 标题 / ID；未确认 / 未装下 / 缺失仍给路径）；开场与保温轮改说“已附或上面列出”，收尾判断同指已附原文并去掉“沙箱拒绝”旧措辞。注入前言 5 行 199 字 → 4 行 136 字，工具描述 166 → 157 字；
 新 fixture wake-first-attached 13 行 539 字、warm-attached 9 行 507 字，warm 路径态 13 行 723 → 715 字；Node 637 + Python 214 绿，未发版。
 2026-12-21 — 1.3.1 发布（0096 + 0097）：已附原文的普通起草 / 回复不读记忆参考；只有要写 / 整理、归属或隐私拿不准、原文没附 / 过期、旧画像迁移、`im_memory` 不可用 / 报错时查相关小节，L0 保留层级、工具、权限与容量硬边界。随包 skill 去掉 spec 编号、日期、抽样计数与自动测试覆盖表，只留命令、坑位与未验证提醒。631 + 214 绿，full gate 通过；publish run 50753061972 成功，npm latest 1.3.1，tag v1.3.1，市场索引已指向（验证边界：自动测试只验技能文本，未做真实值守会话的按需读行为端到端采样）。
@@ -57,6 +58,7 @@ npm latest 1.1.0、tag `v1.1.0`、市场索引已指向；真机项挂账。
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-21 | 固定已有会话值守（0099，未发版）：会话详情新增固定 / 换绑 / 解除固定已有普通 DSH 会话（`session_pinned` 默认 false，state 版本仍 2）；固定态不保温、不因闲置 / 丢失重开、不退役或收尾，工作区跟随固定会话 cwd；解析缺失 / 写锁冲突 / cwd 缺失明确失败且不丢绑定与待回，固定态拒绝重开会话与不同目标工作区；新增 `POST /api/chat/session/pin`，面板入口与契约同步；655 + 214 绿，真机挂账 23 | `dsh-plugin/lib/{state,turns,poller,app}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`dsh-plugin/tests/{app,poller,state,turns}.test.mjs`、`docs/specs/archive/0099-固定已有会话值守.md`、`docs/specs/archive/README.md`、`docs/specs/contracts/{01-api,02-storage}.md`、`docs/architecture/03-runtime.md`、`dsh-plugin/README.md`、`CHANGELOG.md` |
 | 2026-12-21 | 1.3.0 发布（0095 自动注入与受限记忆工具）：群工作本先 + 相关人物≤5 / 单聊对方或兜底本；只运输完整原文、24 KiB、只认 post-commit 与真实 projection、成功压缩补缺；新增 `im_memory` 精确版本整份读写，绑定会话授权、保护发言权、不用 `full_access`；631 + 205 绿，full gate 通过，publish run 50736478653 成功，npm latest 1.3.0，tag `v1.3.0`，市场索引指向；真机保温轮确认单聊完整档案快照提交、账本 hash 一致且未重读文件，其余挂账 | `dsh-plugin/lib/{memory-context,memory-tool,prompt,state,turns,tool-access,index}.js`、`dsh-plugin/tests/{memory-context,memory-tool,turns}.test.mjs`、`docs/specs/archive/0095-自动注入与受限记忆工具.md`、`docs/specs/contracts/{02-storage,03-config}.md`、`docs/architecture/{01-shape,02-data,03-runtime}.md`、`SKILL.md`、`references/{memory,troubleshooting}.md`、`README.md`、`dsh-plugin/README.md`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`CHANGELOG.md`、`dsh-plugin/market/index.json` |
 | 2026-12-16 | 1.2.1 发布（0092 + 0093 + 0094）：0093 重读窗 120s→900s、触发窗 600s→1800s、`seen` 50→200；0094 追平窗 15min→2h、`page-limit` 4→12、过期行保留正文并记 `missed_at`；0092 面板鉴权认 WebServer 裁决的 peer，401 改 400ms 重试 + tick 自愈；README 与面板补「叫醒要多久」；611 tests 全绿，publish run 49712722741 成功，npm latest 1.2.1，tag `v1.2.1`，市场索引指向 | `dsh-plugin/lib/{poller,state,panel-auth,index}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/{client.template,client}.js`、`dsh-plugin/tests/{stream,state,panel-auth}.test.mjs`、`README.md`、`dsh-plugin/README.md`、`docs/specs/archive/009{2,3,4}-*.md`、`docs/specs/contracts/02-storage.md`、`docs/architecture/02-data.md`、`CHANGELOG.md`、`dsh-plugin/market/index.json` |
 | 2026-12-16 | 搜索索引迟到不再漏 @（0093，未发版）：实测飞书搜索索引延迟 30s–7min，快车道 120s 重读窗把迟到命中永久甩出窗口、`last_epoch` 水位再挡一次、对账 10min 与触发窗 600s 等长又让 `expireOutOfWindow()` 在投递前清空。改重读窗 900s / 触发窗 1800s / 水位只挡见过或超窗 / `seen` 200，610 绿 | `dsh-plugin/lib/poller.js`、`dsh-plugin/lib/state.js`、`dsh-plugin/tests/stream.test.mjs`、`docs/specs/archive/0093-快车道索引延迟漏命中.md`、`docs/specs/contracts/02-storage.md`、`docs/architecture/02-data.md`、`docs/decisions/implemented/0021-账号级消息流.md`、`CHANGELOG.md` |
@@ -88,6 +90,9 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 
 ## 当前断点
 
+- **最新未发版（2026-12-21）**：0099 固定已有会话值守已完成实现、契约与面板，Node 655 +
+  Python 214 绿，未发版；固定 / 换绑 / 解除与生命周期例外见
+  `docs/specs/archive/0099-固定已有会话值守.md`，真机项见挂账 23。
 - **1.2.0 已发布（2026-12-15）**：`im_watch` 可用飞书 `oc_` / `ou_`、企微 / 钉钉 chat_id 或用户
   ID 直接开值守，未同步的会话不再要求先面板拉一次；`ou_` 校验成 p2p 才换 `oc_`，换不到回退
   `ou_` key；不发消息、不批量、歧义不猜的语义不变。单测 / 集成 / 隔离实测通过，CI publish
@@ -105,6 +110,11 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 
 ## 挂账（按优先级）
 
+23. **0099 真机（中优先）**：在真实 DSH 桌面端复制侧栏里一个普通会话的 `session-…`，在会话
+    详情点「固定已有会话」粘贴固定；给这通值守发一条私聊，确认回复落在该已有 DSH 会话、
+    没有新建会话，面板显示「已固定」且工作区置灰、「重开会话」与「较长，可新建」隐藏。
+    另核会话找不到 / 锁在别的宿主 / cwd 缺失时保留绑定与待回、不静默新开，以及换绑 / 解除
+    后的恢复行为。
 21. **0095 真机（中优先；单聊注入已验一部分）**：2026-12-21 真实宿主保温轮已确认
     `im-memory` 单聊完整档案快照提交在唤醒前、账本 hash 一致，本轮未重读文件。仍待验：
     `agent.inject` 只在 post-commit `user/message` / projection 后抑制路径，排队 / 取消 /

@@ -52,6 +52,14 @@ poller 判定命中
   （解绑后立刻在值守中开新会话）、工作区漂移、会话丢失，或闲置超过 `2 × dsh.warm_min`
   （默认约 110 分钟）后的下一条消息，都会换新会话；旧会话留在侧边栏。显式工作区目录存在
   但未在 DSH 登记时，仍先尝试恢复旧会话。
+- **固定已有会话**（`chats.session_pinned=true`）：在会话详情粘贴 DSH `session-…` ID，经
+  `POST /api/chat/session/pin` 用 `sessionController.list` 校验普通、可用、有 cwd 且未被
+  另一通值守占用后，绑定为这通值守的 `dsh_session`；只改配置，不跑 turn。固定态是上面生命
+  周期的例外：不跑保温（`Poller.maybeWarm` / `Turns.warm` 都跳过）、不因闲置换会话、不自动
+  退役或进入完成收尾；解析只按绑定的会话，找不到记 `session_pinned_missing`，不换会话、保留
+  待回；会话 cwd 变了就同步 `chat.workspace`，目标工作区不同和「重开会话」都会被拒绝。
+  改绑到不同会话先取消在飞轮（`reason="session_pin"`）再走 `setSession` 的首轮重置；固定到
+  当前同一会话只置固定、不清轮数。解除固定保留当前会话，恢复普通生命周期。
 - **跨工作区任务会话**（spec 0083 / 0087）：每个 DSH 会话只有一个 cwd。要改别的项目时，由调用方调
   `workspace_open`，插件用 `sessionController.create({workspaceId})` 在目标工作区新开一个
   普通 DSH 会话，`steer` 一条带任务简报的 `agent-message`（来源标发起会话）；不注入值守

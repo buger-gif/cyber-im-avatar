@@ -1341,6 +1341,21 @@ test("heartbeat skips a platform whose auth is gone", async () => {
   assert.equal(turns.warmCalls, 1);
 });
 
+test("pinned sessions skip the heartbeat until unpinned", async () => {
+  const { state, poller, turns } = setup();
+  const chat = warmChat(state);
+  chat.session_pinned = true;
+  state.save();
+  assert.equal(await poller.maybeWarm(), false);
+  assert.equal(turns.warmCalls, 0);
+  assert.equal(chat.last_warm_at, 0);
+  assert.equal(chat.last_warm_ok, null);
+
+  chat.session_pinned = false;
+  assert.equal(await poller.maybeWarm(), true);
+  assert.equal(turns.warmCalls, 1);
+});
+
 test("auto-retires a watched chat after N days without a hit", () => {
   const { state, poller } = setup();
   const now = Date.now() / 1000;
@@ -1363,6 +1378,31 @@ test("auto-retires a watched chat after N days without a hit", () => {
   assert.equal(chat.duty.by, "system");
   assert.match(chat.duty.reason, /7 天没有新的命中/);
   assert.equal(poller.maybeRetire(), 0, "retired is not counted twice");
+});
+
+test("pinned duty never auto-retires; unpinning restores retirement", () => {
+  const { state, poller } = setup();
+  const now = Date.now() / 1000;
+  const chat = state.ensureChat("feishu", "oc_pin_retire", { name: "固定值守", kind: "p2p" });
+  chat.watching = true;
+  chat.timer = 1;
+  chat.session_pinned = true;
+  chat.dsh_session = "session-1";
+  chat.added_at = now - 30 * 86400;
+  chat.duty.state = "watch";
+  chat.duty.decided_at = now - 20 * 86400;
+  chat.duty.last_hit_at = now - 8 * 86400;
+  state.save();
+
+  assert.equal(poller.maybeRetire(), 0);
+  assert.equal(chat.watching, true);
+  assert.equal(chat.duty.state, "watch");
+  assert.equal(chat.session_pinned, true);
+
+  chat.session_pinned = false;
+  assert.equal(poller.maybeRetire(), 1);
+  assert.equal(chat.watching, false);
+  assert.equal(chat.duty.state, "retired");
 });
 
 test("auto-retire leaves pending, active and trial chats alone; 0 disables it", () => {
@@ -1436,6 +1476,34 @@ test("task-done closing retires after the grace period with a custom reason", ()
   assert.equal(chat.duty.close_at, 0);
   assert.match(chat.duty.reason, /任务已完成，2 天无新活/);
   assert.equal(poller.maybeRetire(), 0, "already retired");
+});
+
+test("pinned closing is left alone until unpinned", () => {
+  const { state, poller } = setup();
+  const now = Date.now() / 1000;
+  const chat = state.ensureChat("feishu", "oc_pin_closing", { name: "固定收尾", kind: "p2p" });
+  chat.watching = true;
+  chat.timer = 1;
+  chat.session_pinned = true;
+  chat.dsh_session = "session-1";
+  chat.duty.state = "closing";
+  chat.duty.decided_at = now - 3 * 86400;
+  chat.duty.close_at = now - 100;
+  chat.duty.last_hit_at = now - 4 * 86400;
+  state.save();
+
+  assert.equal(poller.maybeClose(), 0);
+  assert.equal(chat.watching, true);
+  assert.equal(chat.duty.state, "closing");
+  state.data.config.duty.close_after_days = 0;
+  assert.equal(poller.maybeClose(), 0, "固定态连关闭收尾的开关也不碰");
+  assert.equal(chat.duty.state, "closing");
+  state.data.config.duty.close_after_days = 2;
+
+  chat.session_pinned = false;
+  assert.equal(poller.maybeClose(), 1);
+  assert.equal(chat.watching, false);
+  assert.equal(chat.duty.state, "retired");
 });
 
 test("task-done closing cancels on pending, active and post-mark turn", () => {

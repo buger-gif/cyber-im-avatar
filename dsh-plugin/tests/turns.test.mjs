@@ -1566,6 +1566,210 @@ test("warm_min=0 disables warmth and the auto reset it drives", async () => {
   assert.doesNotMatch(host.followups[0].content[0].text, /已自动重开/);
 });
 
+test("pinned wake reuses its exact session with a full first-turn payload", async () => {
+  const { dir, chat, host, turns } = setup({ reply: "固定会话回复" });
+  const cwd = fs.realpathSync(dir);
+  const sid = "session-existing";
+  chat.dsh_session = sid;
+  chat.session_pinned = true;
+  chat.prompt_session = "";
+  chat.session_turns = 0;
+  chat.session_bound_at = 100;
+  chat.workspace = cwd;
+  host.agent.id = sid;
+  host.agent.session.id = sid;
+  host.agent.session.header.cwd = cwd;
+
+  const r = await turns.wake(chat);
+  assert.equal(r.ok, true);
+  await until(() => chat.last_turn?.ok === true);
+  assert.equal(host.created.length, 0, "不得新建会话");
+  assert.equal(chat.dsh_session, sid);
+  assert.equal(chat.session_pinned, true);
+  assert.equal(chat.session_turns, 1);
+  assert.equal(chat.prompt_session, sid);
+  assert.equal(chat.last_reset.reason, "");
+  const prompt = host.followups[0].content[0].text;
+  assert.match(prompt, /^\/cyber-im-avatar/);
+  assert.match(prompt, /chat_id：oc_abc/);
+  assert.match(prompt, /运行形态：DSH 插件壳/);
+  assert.match(prompt, /人物档案：.*ou_other\.md/);
+});
+
+test("pinned wake follows the session's own cwd without dropping the binding", async () => {
+  const { dir, chat, host, turns } = setup({ reply: "换了目录也继续" });
+  const oldCwd = fs.realpathSync(dir);
+  const sub = fs.mkdtempSync(path.join(oldCwd, "sub-"));
+  const cwd = fs.realpathSync(sub);
+  const sid = "session-moving";
+  chat.dsh_session = sid;
+  chat.session_pinned = true;
+  chat.prompt_session = sid;
+  chat.session_turns = 2;
+  chat.workspace = oldCwd;
+  host.agent.id = sid;
+  host.agent.session.id = sid;
+  host.agent.session.header.cwd = cwd;
+
+  const r = await turns.wake(chat);
+  assert.equal(r.ok, true);
+  await until(() => chat.last_turn?.ok === true);
+  assert.equal(host.created.length, 0);
+  assert.equal(chat.dsh_session, sid);
+  assert.equal(chat.session_pinned, true);
+  assert.equal(chat.workspace, cwd, "工作区跟着固定会话走");
+  assert.equal(chat.session_turns, 3);
+});
+
+test("missing pinned session fails without unbinding and recovers once it exists again", async () => {
+  const { dir, state, chat, host, turns } = setup({ reply: "恢复了" });
+  const cwd = fs.realpathSync(dir);
+  const sid = "session-gone-restorable";
+  chat.dsh_session = sid;
+  chat.session_pinned = true;
+  chat.prompt_session = sid;
+  chat.session_turns = 2;
+  chat.session_bound_at = 77;
+  chat.last_reset = { at: 0, reason: "" };
+  chat.workspace = cwd;
+  const pending = state.pendingCount(chat);
+  assert.ok(pending > 0);
+
+  let r = await turns.wake(chat);
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "session_pinned_missing");
+  assert.equal(chat.dsh_session, sid);
+  assert.equal(chat.session_pinned, true);
+  assert.equal(chat.session_turns, 2);
+  assert.equal(chat.prompt_session, sid);
+  assert.equal(chat.session_bound_at, 77);
+  assert.equal(chat.workspace, cwd);
+  assert.deepEqual(chat.last_reset, { at: 0, reason: "" });
+  assert.equal(state.pendingCount(chat), pending, "待回一条不丢");
+  assert.equal(host.created.length, 0);
+  assert.equal(host.followups.length, 0);
+  assert.equal(chat.wake.failed, true);
+  assert.equal(chat.last_error, "session_pinned_missing");
+  assert.equal(chat.last_turn.ok, false);
+  assert.equal(chat.last_turn.reason, "session_pinned_missing");
+
+  host.agent.id = sid;
+  host.agent.session.id = sid;
+  host.agent.session.header.cwd = cwd;
+  r = await turns.wake(chat);
+  assert.equal(r.ok, true);
+  await until(() => chat.last_turn?.ok === true);
+  assert.equal(chat.dsh_session, sid);
+  assert.equal(chat.session_pinned, true);
+  assert.equal(chat.session_turns, 3);
+  assert.equal(chat.prompt_session, sid);
+  assert.equal(chat.wake.failed, false);
+  assert.equal(chat.last_error, "");
+  assert.equal(host.created.length, 0);
+});
+
+test("pinned wake still reports writer-held without changing the binding", async () => {
+  const { dir, chat, host, turns } = setup();
+  const sid = "session-held";
+  chat.dsh_session = sid;
+  chat.session_pinned = true;
+  chat.prompt_session = sid;
+  chat.session_turns = 2;
+  chat.workspace = fs.realpathSync(dir);
+  chat.session_bound_at = 88;
+  host.sessionController.resolveAgent = async () => ({
+    error: { code: "session/writer-held", message: "锁在另一个宿主" },
+  });
+
+  const r = await turns.wake(chat);
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, "session_locked_other_host");
+  assert.equal(chat.dsh_session, sid);
+  assert.equal(chat.session_pinned, true);
+  assert.equal(chat.session_turns, 2);
+  assert.equal(chat.session_bound_at, 88);
+  assert.equal(host.created.length, 0);
+  assert.equal(host.followups.length, 0);
+});
+
+test("pinned wake fails clearly when the session's cwd is empty or gone", async () => {
+  const { dir, chat, host, turns } = setup();
+  const cwd = fs.realpathSync(dir);
+  const sid = "session-no-cwd";
+  chat.dsh_session = sid;
+  chat.session_pinned = true;
+  chat.prompt_session = sid;
+  chat.session_turns = 2;
+  chat.workspace = cwd;
+  host.agent.id = sid;
+  host.agent.session.id = sid;
+  host.agent.session.header.cwd = "";
+
+  let r = await turns.wake(chat);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^workspace_missing: /);
+  assert.match(r.reason, /没有可用工作区/);
+  assert.equal(chat.dsh_session, sid);
+  assert.equal(chat.session_pinned, true);
+  assert.equal(chat.workspace, cwd);
+  assert.equal(chat.session_turns, 2);
+  assert.equal(host.created.length, 0);
+
+  host.agent.session.header.cwd = path.join(cwd, "gone");
+  r = await turns.wake(chat);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^workspace_missing: /);
+  assert.match(r.reason, /工作区不存在/);
+  assert.equal(chat.dsh_session, sid);
+  assert.equal(chat.session_pinned, true);
+  assert.equal(chat.workspace, cwd);
+  assert.equal(host.created.length, 0);
+});
+
+test("warm refuses a pinned session before resolving and never writes the warm clock", async () => {
+  const { dir, chat, host, turns } = setup();
+  chat.dsh_session = "session-1";
+  chat.session_pinned = true;
+  chat.prompt_session = "session-1";
+  chat.workspace = fs.realpathSync(dir);
+  host.agent.session.header.cwd = chat.workspace;
+  turns.sessionController.resolveAgent = async () => { throw new Error("不应解析"); };
+
+  const r = await turns.warm(chat);
+  assert.deepEqual(r, { ok: false, reason: "session_pinned" });
+  assert.equal(host.followups.length, 0);
+  assert.equal(host.created.length, 0);
+  assert.equal(chat.last_warm_at, 0);
+  assert.equal(chat.last_warm_ok, null);
+  assert.equal(chat.session_turns, 0);
+});
+
+test("pinned wake ignores the idle expiry and keeps its session", async () => {
+  const { dir, chat, host, turns } = setup({ reply: "继续用" });
+  const cwd = fs.realpathSync(dir);
+  const sid = "session-pinned-idle";
+  const old = Date.now() / 1000 - 181 * 60;
+  chat.dsh_session = sid;
+  chat.session_pinned = true;
+  chat.prompt_session = sid;
+  chat.session_turns = 6;
+  chat.session_bound_at = old;
+  chat.last_turn = { ok: true, reason: "", at: old };
+  chat.workspace = cwd;
+  host.agent.id = sid;
+  host.agent.session.id = sid;
+  host.agent.session.header.cwd = cwd;
+
+  const r = await turns.wake(chat);
+  assert.equal(r.ok, true);
+  await until(() => chat.last_turn?.ok === true);
+  assert.equal(host.created.length, 0, "固定态不按闲置重开");
+  assert.equal(chat.dsh_session, sid);
+  assert.equal(chat.session_pinned, true);
+  assert.equal(chat.session_turns, 7);
+  assert.deepEqual(chat.last_reset, { at: 0, reason: "" });
+});
+
 test("warm turn renews the bound session without counting as a work turn", async () => {
   const { chat, host, turns } = setup();
   await turns.wake(chat);

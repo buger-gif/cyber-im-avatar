@@ -236,6 +236,7 @@ export class Poller {
     const platforms = this.cfg.platforms || [];
     for (const chat of this.state.listChats()) {
       if (!chat.watching || chat.blocked || !chat.dsh_session) continue;
+      if (chat.session_pinned) continue;
       if (!platforms.includes(chat.platform)) continue;
       if (!this.platformUsable(chat.platform)) continue;
       if (chat.prompt_session !== chat.dsh_session) continue;
@@ -282,6 +283,7 @@ export class Poller {
     let changed = 0;
     for (const chat of this.state.listChats()) {
       if (chat.duty?.state !== "closing") continue;
+      if (chat.session_pinned) continue;
       if (!days) {
         if (duty.cancelClosing(chat, { now, reason: "任务完成收尾已关闭" })) changed += 1;
         continue;
@@ -331,6 +333,7 @@ export class Poller {
     let retired = 0;
     for (const chat of this.state.listChats()) {
       if (!chat.watching || chat.blocked) continue;
+      if (chat.session_pinned) continue;
       const st = chat.duty?.state || "none";
       if (["queued", "triaging", "trial", "reviewing", "closing"].includes(st)) continue;
       if (this.state.pendingCount(chat) > 0) continue;

@@ -1101,7 +1101,7 @@ export class Turns {
     // 两个周期都以 max(last_turn.at, session_bound_at) 为起点，保温轮不推后它。
     const warmMin = this.warmMinutes();
     let resetMin = 0;
-    if (warmMin > 0 && current.dsh_session && !this.active.has(key)) {
+    if (warmMin > 0 && current.dsh_session && !current.session_pinned && !this.active.has(key)) {
       const lastReal = Math.max(Number(current.last_turn?.at) || 0,
         Number(current.session_bound_at) || 0);
       if (lastReal && nowSec() - lastReal >= warmMin * 120) {
@@ -1441,6 +1441,41 @@ export class Turns {
     const raw = String(chat.workspace || "").trim();
     let effective = "";
     let entity = null;
+    if (chat.session_pinned) {
+      const sid = String(chat.dsh_session || "");
+      if (!sid) throw new Error("session_pinned_missing");
+      let resolved;
+      try {
+        resolved = await this.sessionController.resolveAgent(sid);
+      } catch (e) {
+        const code = e?.code || "";
+        if (code === "session/not-found") throw new Error("session_pinned_missing");
+        if (code === "session/writer-held") throw new Error("session_locked_other_host");
+        throw new Error(`${e?.name || "Error"}: ${e?.message || e}`);
+      }
+      if (resolved && resolved.error) {
+        const code = resolved.error.code || "";
+        if (code === "session/not-found") throw new Error("session_pinned_missing");
+        if (code === "session/writer-held") throw new Error("session_locked_other_host");
+        throw new Error(resolved.error.message || code || "session_resolve_failed");
+      }
+      const agent = resolved?.agent;
+      if (!agent) throw new Error("session_pinned_missing");
+      // 固定会话的工作区跟随会话本身：不因 chat.workspace 不同就丢掉绑定。
+      const cwdRaw = agent.session?.header?.cwd || agent.session?.cwd || agent.cwd || "";
+      const cwd = cwdRaw ? workspaces.normalize(cwdRaw) : "";
+      if (!cwd) {
+        throw new Error(`workspace_missing: ${cwdRaw
+          ? "固定会话的工作区不存在：" + cwdRaw
+          : "固定会话没有可用工作区"}`);
+      }
+      if (chat.workspace !== cwd) chat.workspace = cwd;
+      try { entity = await this.registry?.resolveByPath(cwd); } catch { entity = null; }
+      if (entity && Array.isArray(entity.sessionIds) && !entity.sessionIds.includes(sid)) {
+        try { await entity.attachSession(sid); } catch { /* cwd mismatch or already gone */ }
+      }
+      return { agent, sessionId: sid, cwd };
+    }
     if (raw) {
       effective = workspaces.normalize(raw);
       if (!effective) {
@@ -1538,6 +1573,7 @@ export class Turns {
   async warm(chat) {
     if (!this.hostReady()) return { ok: false, reason: "host_unavailable" };
     const current = this.state.getChat(chat.platform, chat.chat_id) || chat;
+    if (current.session_pinned) return { ok: false, reason: "session_pinned" };
     const key = chatKey(current.platform, current.chat_id);
     if (!current.watching || current.blocked) return { ok: false, reason: "not_watching" };
     if (!current.dsh_session) return { ok: false, reason: "no_session" };

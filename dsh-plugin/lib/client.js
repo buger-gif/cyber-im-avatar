@@ -443,7 +443,7 @@ window.__ModuleLoader__.load({
                 wc: { name: "", id: "", kind: "group" } },
       composerDrafts: {}, pollDraft: {}, lifeDraft: {},
       addWs: readWsMemory(), addWsPicked: false, detailWs: "", wsPicked: false,
-      targetEdit: "", targetDrafts: {}, dead: false, timer: null,
+      targetEdit: "", targetDrafts: {}, pinEdit: null, dead: false, timer: null,
       // 记忆文件：群聊段看会话工作本，人物段看人物档案（跨会话；单聊只有这一份）。
       persons: [], personsLoaded: false, personSegment: "targets",
       personFilter: { q: "", kind: "all", platform: "" },
@@ -465,6 +465,7 @@ window.__ModuleLoader__.load({
     function onKey(e) {
       if (S.dead) return;
       if (e.key === "Escape") {
+        if (S.pinEdit) { S.pinEdit = null; paintBody(true); return; }
         if (S.tab === "attention" && S.digestEdit) { cancelDigestEdit(); return; }
         if (S.personEdit) { S.personEdit = ""; paintBody(); return; }
         if (S.targetEdit) { S.targetEdit = ""; paintBody(); return; }
@@ -1113,6 +1114,7 @@ window.__ModuleLoader__.load({
     }
     function openThread(platform, chatId, msgId) {
       S.detail = { platform: platform, chat_id: chatId, msg_id: msgId };
+      S.pinEdit = null;
       S.thread = []; S.threadOffline = false; S.threadError = "";
       S.detailWs = ""; S.wsPicked = false;
       paint();
@@ -1147,6 +1149,7 @@ window.__ModuleLoader__.load({
     // ---- 整体 -----------------------------------------------------------
     function paint() {
       if (S.dead) return;
+      if (!S.detail) S.pinEdit = null;
       panel.textContent = "";
       panel.appendChild(head());
       panel.appendChild(tabs());
@@ -1366,8 +1369,12 @@ window.__ModuleLoader__.load({
       return (chat && chat.workspace) || "";
     }
 
-    function wsOptions(current, onPick, allowNone) {
+    function wsOptions(current, onPick, allowNone, opts) {
       var sel = h("select", { class: "ims-select" });
+      if (opts && opts.disabled) {
+        sel.disabled = true;
+        if (opts.title) sel.title = opts.title;
+      }
       if (allowNone) {
         var def = S.defaultWs ? "（" + baseName(S.defaultWs) + "）" : "";
         sel.appendChild(h("option", { value: "" }, "跟随 DSH 默认" + def));
@@ -1494,6 +1501,13 @@ window.__ModuleLoader__.load({
         });
     }
 
+    function pinMissingOf(chat) {
+      return !!(chat && chat.session_pinned &&
+        (chat.last_error === "session_pinned_missing" ||
+         (chat.last_turn && chat.last_turn.reason === "session_pinned_missing") ||
+         chat.last_reason === "session_pinned_missing"));
+    }
+
     function stateChip(chat) {
       if (chat.blocked) return h("span", { class: "ims-tag", style: "color:var(--danger)", text: "已屏蔽" });
       if ((chat.turn_state || "") === "warm") {
@@ -1511,8 +1525,11 @@ window.__ModuleLoader__.load({
       }
       if (chat.duty && chat.duty.state === "retired") {
         return h("span", { class: "ims-tag", style: "color:var(--fg3)",
-          title: chat.duty.reason || "连续多日没有新命中，已自动退出值守",
-          text: "已自动退役" });
+                           title: chat.duty.reason || "连续多日没有新命中，已自动退出值守",
+                           text: "已自动退役" });
+      }
+      if (pinMissingOf(chat)) {
+        return h("span", { class: "ims-tag", style: "color:var(--danger)", text: "固定会话找不到" });
       }
       if (chat.last_ok === false) {
         return h("span", { class: "ims-tag", style: "color:var(--danger)", text: "上一轮失败" });
@@ -1559,8 +1576,125 @@ window.__ModuleLoader__.load({
       }, h("span", { class: "ims-ico", html: icon("spark", mini ? 12 : 14) }), "去会话");
     }
 
+    function pinErrorText(r) {
+      var reason = (r && r.reason) || "";
+      if (reason === "bad_request") return "请求不完整，刷新面板后再试";
+      if (reason === "not_found") return "这通会话还没同步到本机，刷新列表后再试";
+      if (reason === "host_unavailable") return "DSH 还没就绪，稍后再试";
+      if (reason === "bad_session_id") return "会话 ID 格式不对：去掉空白，只粘贴 DSH 侧栏里的 session ID";
+      if (reason === "session_not_found") return "DSH 里找不到这个会话，确认 ID 完整且会话还在";
+      if (reason === "session_not_assignable") return "只能固定普通会话，子会话、侧边会话或回溯分支不行";
+      if (reason === "session_unavailable") return "这个会话当前不可用，先恢复它或换一个";
+      if (reason === "session_in_use") return "这个会话已绑在另一通值守上";
+      if (reason === "workspace_missing") return "这个会话没有可用工作区：先确认它的 cwd 目录还在";
+      if (reason === "session_pinned") return "已固定会话，工作区跟随该会话";
+      return "没成功：" + (reason || "未知原因");
+    }
+
+    function pinChat(d, sessionId) {
+      var sid = String(sessionId == null ? "" : sessionId).trim();
+      return api("/api/chat/session/pin", {
+        method: "POST",
+        body: { platform: d.platform, chat_id: d.chat_id, session_id: sid },
+      }).then(function (r) {
+        if (!r || !r.ok) {
+          say(pinErrorText(r));
+          return r;
+        }
+        var what = !r.pinned
+          ? "已解除固定，会话保留；保温、闲置重开和自动退役恢复"
+          : (r.previous && r.previous !== r.session_id
+              ? "已换绑到新的 DSH 会话" : "已固定这个 DSH 会话");
+        if (r.interrupted) what += "（已打断旧会话这一轮）";
+        say(what);
+        S.pinEdit = null;
+        if (S.detail && S.detail.platform === d.platform && S.detail.chat_id === d.chat_id) {
+          S.detail.chat = r.chat || S.detail.chat;
+        }
+        paintBody(true);
+        refreshDetail();
+        loadChats();
+        return r;
+      }).catch(function (e) {
+        say("没成功：" + shortReason(e));
+        return null;
+      });
+    }
+
+    function sessionPinControls(d, chat) {
+      var key = d.platform + ":" + d.chat_id;
+      var edit = S.pinEdit && S.pinEdit.key === key ? S.pinEdit : null;
+      if (!edit) {
+        if (!chat.session_pinned) {
+          return h("button", {
+            class: "ims-btn mini", type: "button",
+            title: "把这通值守固定到一个已在 DSH 里的普通会话",
+            onclick: function () {
+              S.pinEdit = { key: key, value: "", mode: "pin" };
+              paintBody(true);
+            },
+          }, "固定已有会话");
+        }
+        return [
+          h("button", {
+            class: "ims-btn mini", type: "button",
+            title: "换绑到另一个已存在的 DSH 会话（不用先解除固定）",
+            onclick: function () {
+              S.pinEdit = { key: key, value: chat.dsh_session || "", mode: "rebind" };
+              paintBody(true);
+            },
+          }, "换绑"),
+          h("button", {
+            class: "ims-btn mini danger", type: "button",
+            title: "解除固定：保留当前会话，恢复保温、闲置重开与自动退役",
+            onclick: function () {
+              if (typeof window !== "undefined" && window.confirm &&
+                  !window.confirm("解除固定？\n会保留当前 DSH 会话和会话轮数；" +
+                                  "之后恢复保温、闲置重开和自动退役。")) return;
+              pinChat(d, "");
+            },
+          }, "解除固定"),
+        ];
+      }
+      var input = h("input", {
+        class: "ims-inp ims-pin-input", type: "text", autocomplete: "off", spellcheck: "false",
+        placeholder: "粘贴 DSH 侧栏的 session ID（session-…）",
+        style: "flex:1 1 220px;min-width:160px",
+        value: edit.value || "",
+        oninput: function () { edit.value = input.value; },
+      });
+      return [
+        input,
+        h("button", {
+          class: "ims-btn mini primary", type: "button",
+          onclick: function () {
+            var value = String(edit.value || "").trim();
+            if (!value) return say("先粘贴 DSH 会话 ID（session-…）");
+            var btn = this;
+            btn.disabled = true;
+            pinChat(d, value).then(function (r) {
+              if (!r || !r.ok) {
+                btn.disabled = false;
+                var b = panel.querySelector(".ims-pin-input");
+                if (b) b.focus();
+              }
+            });
+          },
+        }, edit.mode === "rebind" ? "换绑" : "固定"),
+        h("button", {
+          class: "ims-btn mini", type: "button",
+          onclick: function () { S.pinEdit = null; paintBody(true); },
+        }, "取消"),
+        h("span", {
+          class: "ims-hint",
+          text: "建议固定专门用于这通值守的会话，不要同时手动占用同一会话。",
+        }),
+      ];
+    }
+
     function newSessionBtn(d, chat) {
       chat = chat || (S.detail && S.detail.chat) || {};
+      if (chat.session_pinned) return null;
       return h("button", {
         class: "ims-btn mini", type: "button",
         title: "打断这一轮、解绑当前 DSH 会话，并立刻在新会话里开场（旧会话留在侧边栏，不再续聊）",
@@ -1594,6 +1728,7 @@ window.__ModuleLoader__.load({
       var p = PLAT[d.platform] || { label: d.platform };
       var watched = !!chat.watching;
       var running = (chat.turn_state || "") === "running";
+      var pinMissing = pinMissingOf(chat);
       var draftKey = d.platform + ":" + d.chat_id;
 
       var dhead = h("div", { class: "ims-dhead" },
@@ -1709,6 +1844,13 @@ window.__ModuleLoader__.load({
         wrap.appendChild(h("div", { class: "ims-hint", style: "padding:2px var(--pad) 0",
           text: hintParts.join(" ") }));
       }
+      if (pinMissing) {
+        wrap.appendChild(h("div", { class: "ims-banner warn" },
+          h("span", { class: "ims-ico", html: icon("bell", 13) }),
+          h("span", { style: "flex:1;min-width:0;overflow-wrap:anywhere",
+            text: "固定会话在 DSH 里找不到了：没有自动换成新会话，绑定和待回都保留。" +
+                  "请在 DSH 里恢复这个会话，或换绑 / 解除固定。" })));
+      }
 
       // 工作区常显：没值守也能先选好，加入时直接带上，避免「先跑默认、再改」。
       var wsCur = S.wsPicked ? S.detailWs
@@ -1718,6 +1860,7 @@ window.__ModuleLoader__.load({
            : (chat.workspace_in_dsh ? "DSH 工作区" : "不在 DSH 工作区列表里"))
         : "未显式绑定，跟随 DSH 默认" +
           (chat.workspace_effective_title ? "：" + chat.workspace_effective_title : "");
+      if (chat.session_pinned) wsHint = "已固定会话，工作区跟随该会话";
       wrap.appendChild(h("div", { class: "ims-rowline", style: "padding:0 var(--pad) 6px" },
         h("span", { class: "ims-hint", text: "工作区" }),
         wsOptions(wsCur, function (v) {
@@ -1725,24 +1868,35 @@ window.__ModuleLoader__.load({
           pickWorkspace(d.platform, d.chat_id, v, function () {
             S.wsPicked = false; loadChats(); refreshDetail();
           });
-        }, true),
+        }, true, chat.session_pinned
+          ? { disabled: true, title: "已固定会话，工作区跟随该会话" } : null),
         h("span", { class: "ims-hint" + (chat.workspace_missing ? " ims-err" : ""),
                     text: wsHint }),
         h("span", { class: "ims-grow" }),
         watched ? null : h("span", { class: "ims-hint", text: "加入值守时生效" })));
 
+      var sid = chat.dsh_session || "";
+      wrap.appendChild(h("div", { class: "ims-rowline", style: "padding:0 var(--pad) 6px" },
+        h("span", { class: "ims-hint", text: "DSH 会话" }),
+        sid ? h("span", { class: "ims-wschip", title: sid },
+                h("span", { class: "ims-ico", html: icon("spark", 12) }),
+                sid.replace("session-", "").slice(0, 8) + "…")
+            : h("span", { class: "ims-hint", text: "还没跑过；命中新消息时自动创建" }),
+        h("span", { class: "ims-hint", title: chat.session_bound_at ? "绑于 " + fmtTime(chat.session_bound_at) : "",
+                    text: (chat.session_turns || 0) + " 轮" }),
+        chat.session_pinned
+          ? h("span", { class: "ims-tag", style: "color:var(--accent)", text: "已固定" }) : null,
+        h("span", { class: "ims-grow" }),
+        sessionPinControls(d, chat),
+        newSessionBtn(d, chat)));
+      if (chat.session_pinned) {
+        wrap.appendChild(h("div", {
+          class: "ims-hint", style: "padding:0 var(--pad) 6px",
+          text: "长期复用这个会话：不跑保温，不因闲置或丢失自动重开。",
+        }));
+      }
+
       if (watched) {
-        var sid = chat.dsh_session || "";
-        wrap.appendChild(h("div", { class: "ims-rowline", style: "padding:0 var(--pad) 6px" },
-          h("span", { class: "ims-hint", text: "DSH 会话" }),
-          sid ? h("span", { class: "ims-wschip", title: sid },
-                  h("span", { class: "ims-ico", html: icon("spark", 12) }),
-                  sid.replace("session-", "").slice(0, 8) + "…")
-              : h("span", { class: "ims-hint", text: "还没跑过；命中新消息时自动创建" }),
-          h("span", { class: "ims-hint", title: chat.session_bound_at ? "绑于 " + fmtTime(chat.session_bound_at) : "",
-                      text: (chat.session_turns || 0) + " 轮" }),
-          h("span", { class: "ims-grow" }),
-          newSessionBtn(d)));
         wrap.appendChild(h("div", { class: "ims-rowline", style: "padding:0 var(--pad) 6px" },
           h("span", { class: "ims-hint", text: "发送方式" }),
           sendModeControl(chat),
@@ -1780,7 +1934,7 @@ window.__ModuleLoader__.load({
         } else if (running) {
           wrap.appendChild(h("div", { class: "ims-hint", style: "padding:0 var(--pad) 6px",
                                       text: "agent 正在这通会话里处理；去会话能看到它拉消息、查工作区的过程。" }));
-        } else if (chat.last_ok === false) {
+        } else if (chat.last_ok === false && !pinMissing) {
           wrap.appendChild(h("div", { class: "ims-hint ims-err", style: "padding:0 var(--pad) 6px",
                                       text: "上一轮失败：" + (chat.last_reason || "未知原因") + "；下一轮有新消息会再喊。" }));
         } else if ((chat.pending || 0) > 0 && sid) {
@@ -2194,6 +2348,7 @@ window.__ModuleLoader__.load({
       watched.forEach(function (c) {
         var p = PLAT[c.platform] || { label: c.platform, color: "var(--fg3)" };
         var running = c.turn_state === "running";
+        var pinMissing = pinMissingOf(c);
         var tgt = targetOfChat(c.platform, c.chat_id);
         var prof = (tgt && tgt.profile_excerpt) || "";
         cardOf[c.platform + ":" + c.chat_id] = h("div", { class: "ims-card" },
@@ -2201,6 +2356,8 @@ window.__ModuleLoader__.load({
             h("div", { class: "ims-avatar", style: "--pc:" + p.color, text: (c.name || "?")[0] }),
             h("span", { class: "ims-name", text: c.name || "未命名会话" }),
             h("span", { class: "ims-tag", style: "color:" + p.color, text: p.label }),
+            c.session_pinned
+              ? h("span", { class: "ims-tag", style: "color:var(--accent)", text: "已固定" }) : null,
             running ? h("span", { class: "ims-tag", style: "color:var(--ok)", text: "处理中" })
                     : (c.turn_state === "warm"
                         ? h("span", { class: "ims-tag", style: "color:var(--fg3)", text: "记忆整理中" })
@@ -2232,15 +2389,18 @@ window.__ModuleLoader__.load({
             h("span", { class: "ims-hint", text: "工作区" }),
             wsOptions(c.workspace || "", function (v) {
               pickWorkspace(c.platform, c.chat_id, v, loadChats);
-            }, true),
-            c.workspace
-              ? (c.workspace_missing
-                  ? h("span", { class: "ims-tag", style: "color:var(--danger)", text: "工作区不存在" })
-                  : (c.workspace_in_dsh
-                      ? null
-                      : h("span", { class: "ims-tag", style: "color:var(--warn)", text: "不在 DSH 工作区里" })))
-              : h("span", { class: "ims-hint",
-                            text: "跟随 DSH 默认" + (c.workspace_effective_title ? "：" + c.workspace_effective_title : "") })),
+            }, true, c.session_pinned
+              ? { disabled: true, title: "已固定会话，工作区跟随该会话" } : null),
+            c.session_pinned
+              ? h("span", { class: "ims-hint", text: "已固定会话，工作区跟随该会话" })
+              : (c.workspace
+                  ? (c.workspace_missing
+                      ? h("span", { class: "ims-tag", style: "color:var(--danger)", text: "工作区不存在" })
+                      : (c.workspace_in_dsh
+                          ? null
+                          : h("span", { class: "ims-tag", style: "color:var(--warn)", text: "不在 DSH 工作区里" })))
+                  : h("span", { class: "ims-hint",
+                                text: "跟随 DSH 默认" + (c.workspace_effective_title ? "：" + c.workspace_effective_title : "") }))),
           h("div", { class: "ims-rowline" },
             h("span", { class: "ims-hint", text: "DSH 会话" }),
             c.dsh_session
@@ -2250,7 +2410,7 @@ window.__ModuleLoader__.load({
               : h("span", { class: "ims-hint", text: "还没跑过；命中新消息时自动创建" }),
             h("span", { class: "ims-hint", title: c.session_bound_at ? "绑于 " + fmtTime(c.session_bound_at) : "",
                         text: (c.session_turns || 0) + " 轮" }),
-            (c.session_turns || 0) > 50
+            (c.session_turns || 0) > 50 && !c.session_pinned
               ? h("span", { class: "ims-tag", style: "color:var(--warn)", text: "较长，可新建" }) : null,
             c.dsh_session ? h("button", {
               class: "ims-btn mini", type: "button",
@@ -2273,7 +2433,9 @@ window.__ModuleLoader__.load({
           running
             ? h("div", { class: "ims-hint", text: "agent 正在这通会话里处理；去会话能看到它拉消息、查工作区的过程。" })
             : (c.last_ok === false
-                ? h("div", { class: "ims-hint ims-err", text: "上一轮失败：" + (c.last_reason || "未知原因") + "；下一轮有新消息会再喊。" })
+                ? h("div", { class: "ims-hint ims-err", text: pinMissing
+                    ? "固定会话在 DSH 里找不到了：没有自动更换，绑定和待回保留。请恢复该会话，或打开详情换绑 / 解除固定。"
+                    : "上一轮失败：" + (c.last_reason || "未知原因") + "；下一轮有新消息会再喊。" })
                 : ((c.pending || 0) > 0 && c.dsh_session
                     ? h("div", { class: "ims-hint", text: afterTurnHint(c) })
                     : null)),
@@ -2300,7 +2462,8 @@ window.__ModuleLoader__.load({
           h("div", { class: "ims-rowline" },
             modeSelect(c),
             h("span", { class: "ims-grow" }),
-            c.last_error ? h("span", { class: "ims-hint ims-err", text: String(c.last_error).slice(0, 36) }) : null,
+            c.last_error && !pinMissing
+              ? h("span", { class: "ims-hint ims-err", text: String(c.last_error).slice(0, 36) }) : null,
             h("button", {
               class: "ims-btn danger mini", type: "button", title: "移出值守（不再唤醒 agent）",
               onclick: function () {

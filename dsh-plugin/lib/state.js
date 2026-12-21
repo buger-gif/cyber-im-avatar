@@ -860,6 +860,8 @@ export class State {
         ? input.seen.map(String).filter(Boolean).slice(0, SEEN_LIMIT) : [],
       gap: normalizeGap(input.gap),
     };
+    // 固定到已有 DSH 会话（spec 0099）：没有会话时不能处于固定态。
+    chat.session_pinned = input.session_pinned === true && !!chat.dsh_session;
     const seenIds = new Set();
     for (const m of (Array.isArray(input.recent) ? input.recent : [])) {
       if (!m || !m.msg_id || seenIds.has(m.msg_id)) continue;
