@@ -9,6 +9,7 @@
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1256,6 +1257,49 @@ def test_safety_docs():
               "mentions" in feishu and "+messages-mget" in feishu)
 
 
+def test_skill_memory_reads():
+    """已附原文的普通回复不强制读记忆参考；写入边界仍留在常驻判据。"""
+    skill = open(os.path.join(ROOT, "SKILL.md"), encoding="utf-8").read()
+    memory = open(os.path.join(ROOT, "references", "memory.md"), encoding="utf-8").read()
+    compact_memory = "".join(memory.split())
+    print("\n[技能] 记忆参考按需读（不把完整手册当每轮必读）")
+    check("索引不再为普通起草/回复指定记忆参考",
+          "起草 / 回复；读或写人物档案" not in skill
+          and "references/memory.md`（每轮读一次）" not in skill)
+    rows = [line for line in skill.splitlines()
+            if "references/memory.md" in line and "归属或隐私拿不准" in line]
+    check("索引列出会触发按需读记忆参考的场景",
+          len(rows) == 1 and all(word in rows[0] for word in (
+              "要写 / 整理记忆", "归属或隐私拿不准", "原文没附 / 过期",
+              "旧画像迁移", "`im_memory` 不可用 / 报错")))
+    check("读法写明未命中不读、已附原文不为确认再翻参考",
+          "没命中不读" in skill and "已随载荷附上的原文不为确认再翻参考" in skill)
+    check("常驻判据仍保留记忆写入与容量硬边界",
+          all(word in skill for word in (
+              "一个事实只写一处", "base_version", "rights_protected",
+              "软上限 8KB / 硬上限 12KB", "`state.json` / `env.json` / `media/`")))
+    check("记忆参考不再自称每轮必读、普通回复不读",
+          "每轮只读本文件一次" not in compact_memory
+          and "普通起草/回复若已拿到本轮自动附上的完整原文，直接用，不读本文件" in compact_memory)
+    check("记忆参考仍保有工具、隐私、迁移与样例",
+          all(heading in memory for heading in (
+              "## 受限工具 im_memory", "## 归因与隐私", "## 旧画像：懒迁移，第一次处理时再拆",
+              "## 两份长什么样（脱敏示例）")))
+
+
+def test_skill_docs_clean():
+    """随包技能只写当前可执行的规则，不夹带内部 spec、日期或验证流水。"""
+    skill = _skill_docs()
+    print("\n[技能] 去内部记录（只留当前指引）")
+    spec_leaks = re.findall(r"spec(?:\s*\d+)?", skill, re.I)
+    check("技能文档不含 spec 编号", not spec_leaks, f"leaks={spec_leaks[:5]}")
+    date_leaks = re.findall(r"20\d{2}[-年]\d{1,2}", skill)
+    check("技能文档不含内部验证日期", not date_leaks, f"leaks={date_leaks[:5]}")
+    bookkeeping = [word for word in ("自动测试", "真机", "实测", "本机没有", "测试流水")
+                   if word in skill]
+    check("技能文档不含验证流水与本机测试状态", not bookkeeping, f"words={bookkeeping}")
+
+
 def test_plugin_polling():
     """dsh-plugin：Node 单进程壳的 state/poller/live turn/API/迁移测试。"""
     plug = os.path.join(ROOT, "dsh-plugin")
@@ -1297,6 +1341,8 @@ if __name__ == "__main__":
     test_schema_error_redaction()
     test_docs()
     test_safety_docs()
+    test_skill_memory_reads()
+    test_skill_docs_clean()
     test_doctor()
     test_doctor_missing_cli()
     test_doctor_update_warn_not_fail()

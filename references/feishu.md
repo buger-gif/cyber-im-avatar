@@ -2,15 +2,13 @@
 
 > 出问题先看 [troubleshooting.md](troubleshooting.md)（分诊表 + §A 版本漂移 / §B 授权到期 / §C 字段漂移）。
 
-> 本 skill 里实测最完整的一条线：命令、字段、翻页、搜人都是真跑过的。
-
 ## 可见性边界
 
 - 本工具以**本人身份**（`--as user`）轮询会话历史，因此本人可见的会话都能值守：
   个人↔个人私聊、bot 不在群里的群。
 - bot 事件流（event consume）永远看不到 user↔user 私聊 —— 这就是默认用 poll 而不是 event 的原因。
 
-## 关键命令（已实测）
+## 关键命令
 
 | 动作 | 命令 |
 |---|---|
@@ -31,7 +29,6 @@
 
 飞书文本消息的 mention 是正文里的结构化标签。**手打 `@名字` 只是纯文本**：飞书存下来的正文是
 `{"text":"@名字 ..."}`、`mentions` 为空，对方收不到通知，客户端只显示灰字。
-2026-12-01 抽查最近 3 天群里 26 条带 @ 的本人消息，真实 mention 是 0 条。
 
 正确写法（`--text` 传原始文本，标签包在正文里，内层名字可省）：
 
@@ -66,7 +63,7 @@ lark-cli im +messages-send --chat-id oc_xxx --as user --content \
 ## 编辑 / 撤回本人消息
 
 - **用户身份不能编辑文本**：`+messages-edit` 的 `--as` 只接受 `bot`；`--as user` 在参数
-  校验阶段就拒。用 `lark-cli api PUT /open-apis/im/v1/messages/<id> --as user` 实测返回
+  校验阶段就拒。用 `lark-cli api PUT /open-apis/im/v1/messages/<id> --as user` 会返回
   `230027`（缺权限 / 用户授权 / 租户策略）；官方文档的 Authorization 也只列
   `tenant_access_token`。
 - `lark-cli im messages patch` 支持 `--as user`，但只接受 `interactive` 卡片；对文本消息
@@ -74,10 +71,10 @@ lark-cli im +messages-send --chat-id oc_xxx --as user --content \
 - 飞书客户端里的“编辑”是客户端内部能力，不在 OpenAPI / lark-cli 的用户 token 通路上；
   要复用它就得代管 web 登录态，超出本项目「只复用 CLI 登录态」的边界。
 - 唯一能用用户 token 原地更新的是**本人发出的 interactive 卡片**：
-  `+messages-send --as user --msg-type interactive` → `im messages patch --as user`；
+   `+messages-send --as user --msg-type interactive` → `im messages patch --as user`；
   要求发送 / 更新身份一致、卡片 `config.update_multi=true`、14 天内、单条 5 QPS。
-  实测：本人账号发卡成功（`sender_type=user`、`is_agent=false`），随后 patch 成功，
-  卡片内容原地更新；不是应用号消息。
+  用本人账号发卡（`sender_type=user`、`is_agent=false`）后可原样 patch，卡片内容原地更新；
+  不是应用号消息。
 - 撤回重发（`im messages delete --as user` + `+messages-send`）不是编辑：对方会看到
   “撤回了一条消息”，每次更新都是一条新通知；撤回还受企业管理员设置的时限约束
   （超时返回 `230009`），长任务可能已经撤不回。
@@ -98,7 +95,7 @@ lark-cli im +messages-send --chat-id oc_xxx --as user --content \
 ## 三条"不要"
 
 1. **不要用 `+chats-list`**（不存在），正确是 **`+chat-list`**（单数）。
-2. **不要一上来拉全量会话**。实测账号有 2000+ 会话、翻 100 页还没到底。
+2. **不要一上来拉全量会话**。本人账号可能有 2000+ 会话、翻 100 页还没到底。
    顺序应该是：`+search-user` 找人 → `+feed-shortcut-list` 取最近 → 最后才全量兜底（限页）。
 3. **不要用 `+chat-messages-list` 的返回直接当正文**：正文可能在 `data.messages[].content`，
    旧版本在 `body.items[].body.content`，脚本双路径兜底；拿不到再走 `+messages-mget`。
@@ -112,7 +109,7 @@ lark-cli im +messages-send --chat-id oc_xxx --as user --content \
 | 发送者 | `sender.id` |
 | 正文 | `content`（mget 里在顶层 `content`） |
 | 时间 | `create_time`（已是 `YYYY-MM-DD HH:MM:SS`） |
-| 被引用消息 | `reply_to`（被引用消息的 `message_id`）；引用正文不在列表里，用 `+messages-mget --message-ids <逗号分隔>` 取（2026-11-23 实测，一次可传多个） |
+| 被引用消息 | `reply_to`（被引用消息的 `message_id`）；引用正文不在列表里，用 `+messages-mget --message-ids <逗号分隔>` 取（一次可传多个） |
 | 会话列表 | `data.chats`（`+chat-list`）/ `data.shortcuts[].detail.chat_id`（shortcut） |
 
 ## sender / chat-id 从哪拿
@@ -130,24 +127,24 @@ lark-cli im +messages-send --chat-id oc_xxx --as user --content \
   返回 `users[]` / `bots[]`；`truncations[]` 非空表示服务端截断，人数不完整。只数 `users[]`
   就是「群里有多少人」，不要把人/机器人混在一起。
 - 直接拉「@我」的消息：`lark-cli im +messages-search --is-at-me --chat-type group
-  --start "<ISO 时间>" --end "<ISO 时间>" --page-all --no-reactions`。**已实测 2026-11-09**：
-  它确实返回跨群的 @我 消息，结果含 `chat_id` / `chat_name` / `sender` / `content` /
+  --start "<ISO 时间>" --end "<ISO 时间>" --page-all --no-reactions`。返回跨群的 @我 消息，
+  结果含 `chat_id` / `chat_name` / `sender` / `content` /
   `mentions` / `create_time`。注意：它**也会返回 @all / @everyone**（例如告警卡片），
-  引擎必须再用 `isMention()` 过滤，不能把 @all 当个人 @。适配器已接 `cmd_at_me` / `searchAtMe`；`--start/--end` 必须带本地时区偏移。
+  不能把 @all 当个人 @，要再按结构化 mention 过滤。`--start/--end` 必须带本地时区偏移。
 - 找「本人 @ 自己」的启动指令：同一个 `+messages-search` 加 `--sender <本人 open_id>
-  --at-chatter-ids <本人 open_id>`，不传 `--chat-type` 可同时覆盖 p2p 与 group。**已实测
-  2026-11-12**：p2p 结果也带 `chat_type` / `mentions` / `content`；p2p 的 `chat_name` 为空，
-  只有 `chat_partner.open_id`，不能用显示名兜底。搜索服务端收窄后引擎仍需本地复核
-  `isMention()` 与关键词；`--at-chatter-ids` 也会命中 @all，不能省过滤。
-- **账号级消息流（spec 0065）**：`+messages-search` 不传 `--query`、只给 `--start/--end` 与
+  --at-chatter-ids <本人 open_id>`，不传 `--chat-type` 可同时覆盖 p2p 与 group。p2p 结果也
+  带 `chat_type` / `mentions` / `content`；p2p 的 `chat_name` 为空，只有 `chat_partner.open_id`，
+  不能用显示名兜底。搜索服务端收窄后仍需本地复核 mention 与关键词；`--at-chatter-ids`
+  也会命中 @all，不能省过滤。
+- **账号级消息流**：`+messages-search` 不传 `--query`、只给 `--start/--end` 与
   `--chat-id a,b,c`，返回这些会话在窗口内的**全部**消息（p2p / group / topic / 卡片 / 本人消息），
-  带 `data.has_more` / `data.total`。**已实测 2026-11-27**：12–20 分钟窗 49–102 条、13 个会话；
-  32 个会话过滤只回这些会话的 1 条；单次 1.8–2.5 秒；流里最新消息比上一轮逐会话拉取还新
-  60 秒。列表接口看不到线程 / 话题消息（固定 `only_thread_root_messages=true`），这条流能看到
-  （结果里有 `chat_type=topic`）。`--chat-id` 只接受 `oc_` 开头，逗号分隔。
+  带 `data.has_more` / `data.total`。列表接口看不到线程 / 话题消息（固定
+  `only_thread_root_messages=true`），这条流能看到（结果里有 `chat_type=topic`）。
+  `--chat-id` 只接受 `oc_` 开头，逗号分隔。
 - **时间窗读的完整性**：`+chat-messages-list --start/--end --page-all --page-limit N` 返回
-  `meta.pagination.complete`（繁忙群 page-limit 3 → 150 条 false；page-limit 10 → 348 条 true），
-  引擎用它回答「窗口读全了没」。其它平台的时间窗与完整性字段见 `references/dingtalk.md` / `references/wecom.md`。
+  `meta.pagination.complete`；繁忙群里 page-limit 太小会返回 false，提高 page-limit 再检查。
+  用它判断「窗口读全了没」。其它平台的时间窗与完整性字段见 `references/dingtalk.md` /
+  `references/wecom.md`。
 - 系统消息没有 `sender.id`，不给人物档案路径；私聊里要留就写进这个私聊的人物档案，
   群资料写群工作本，不要按显示名猜人。
 
