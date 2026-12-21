@@ -167,9 +167,9 @@ function withTarget(ctx, action, args) {
 export const MEMORY_TOOL = {
   name: MEMORY_TOOL_NAME,
   description: "在当前已绑定值守的 IM 会话里读取或整份写回人物档案/群工作本。" +
-    "没有路径参数：只能访问调用会话自身绑定的资源，人物档案还要是对方或本会话出现过的人。" +
-    "写前先 read 取得 version；write 必须给完整全文和 base_version，冲突时重新 read。" +
-    "不改发言权小节（那只能在面板改）；本工具只改持久记忆，不发消息。",
+    "没有路径参数：只能访问调用会话自身绑定的资源，人物档案还需是对方或本会话出现过的人。" +
+    "写前先 read 取 version；write 给完整全文和 base_version，冲突重读。" +
+    "不改发言权小节（只能在面板改）；只改持久记忆，不发 IM 消息。",
   parameters: {
     type: "object",
     additionalProperties: false,

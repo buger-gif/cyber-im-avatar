@@ -36,10 +36,12 @@ const BUDGET = {
   "open-manual": { lines: 19, chars: 790 },
   "open-probe-failed": { lines: 18, chars: 770 },
   "wake-first": { lines: 17, chars: 720 },
+  "wake-first-attached": { lines: 14, chars: 560 },
   "wake-steady": { lines: 2, chars: 200 },
   "wake-steer": { lines: 3, chars: 160 },
   "wake-gap": { lines: 16, chars: 620 },
   warm: { lines: 15, chars: 820 },
+  "warm-attached": { lines: 11, chars: 570 },
   desk: { lines: 34, chars: 1800 },
 };
 

@@ -177,14 +177,10 @@ function formatMsgLine(m, mediaInfo = null, platform = "", dupNames = null, self
 /**
  * 记忆文件行：群两层（会话工作本 + 人物档案），单聊只有对方的人物档案一份（spec 0035）。
  * 插件只给路径与归属，不读正文、不判断内容；怎么写归 references/memory.md。
+ * 已确认在投影里的原文题头已有类别与标题，不再复述“已附原文”；只保留未确认的路径。
  */
 function memoryLine(bookPath, single = false, attached = false) {
-  if (!bookPath) return "";
-  if (attached) {
-    return single
-      ? "人物档案：完整原文已随上下文附上（单聊只维护这一份，无需重读）"
-      : "会话工作本：完整原文已随上下文附上（群规与工作要求；个人评价写人物档案）";
-  }
+  if (!bookPath || attached) return "";
   return single
     ? `人物档案：${bookPath}（单聊只维护这一份）`
     : `会话工作本：${bookPath}（群规与工作要求；个人评价写人物档案）`;
@@ -198,8 +194,9 @@ function legacyLine(legacyPath, legacyHistory = "") {
 
 /**
  * 人物档案指针块：`人物档案：` + 每人一行 `- <name> · <id> → <abs>`。
- * 插件只给路径与 ID，不读正文、不建文件、不解析画像；空 ID / 空路径跳过，
- * 全员都没有时返回空数组（people 为空不输出块）。单聊只给一份档案，不走这个块。
+ * 插件只给路径与 ID，不读正文、不建文件、不解析画像；空 ID / 空路径跳过；
+ * 已确认在投影里的档案不再重复（题头自有姓名与 ID），全员已附或为空时返回空数组。
+ * 单聊只给一份档案，不走这个块。
  */
 function personLines(people, injected = []) {
   const attached = injected instanceof Set ? injected : new Set(Array.isArray(injected) ? injected : []);
@@ -208,10 +205,9 @@ function personLines(people, injected = []) {
     const id = oneLine(p?.id);
     const file = String(p?.path || "").trim();
     if (!id || !file) continue;
+    if (attached.has(id)) continue;
     const name = sanitizeUntrusted(oneLine(p?.name) || id.slice(0, 8));
-    rows.push(attached.has(id)
-      ? `- ${name} · ${id}（人物档案完整原文已随上下文附上，无需重读）`
-      : `- ${name} · ${id} → ${file}`);
+    rows.push(`- ${name} · ${id} → ${file}`);
   }
   return rows.length ? ["人物档案：", ...rows] : [];
 }
@@ -297,7 +293,7 @@ const RUNTIME_LINE =
 
 const OPEN_NOTE = "开场轮：读上下文与记忆，按下面的默认值判断。";
 const OPEN_NOTE_ATTACHED =
-  "开场轮：已附的完整原文直接看上下文，缺失的再按下文路径读，按下面的默认值判断。";
+  "开场轮：已附原文直接看，缺的按路径读；按下面的默认值判断。";
 const START_OPEN_NOTE =
   "启动只是开关：别回它，也别 @ 本人（会再唤醒）；需要回的按 skill 处理。";
 
@@ -558,7 +554,7 @@ export function buildOpenPrompt(platform, chatName, chatId, messages, {
     parts.push(`值守分诊：${sanitizeUntrusted(dutyContext.action)}（插件自动发现后转入，不是被新消息叫醒）。`);
     if (dutyContext.reason) parts.push("判断理由：" + sanitizeUntrusted(dutyContext.reason));
     parts.push(hasAttached
-      ? "已附的完整原文直接看上下文；缺失的再按下文路径读，再决定要不要说话。"
+      ? "已附原文直接看；缺的按路径读，再决定要不要说话。"
       : "先读上下文与记忆，再决定要不要说话。");
   } else {
     parts.push(viaCommand ? START_OPEN_NOTE : (hasAttached ? OPEN_NOTE_ATTACHED : OPEN_NOTE));
@@ -679,7 +675,7 @@ export function buildDeskPrompt(chat, {
 /**
  * 值守心跳：续上下文缓存 + 按 skill 规则归并记忆文件。不是客户消息，不能触发发送。
  * 只在已经消费过首轮载荷的会话里跑，所以不带 `/cyber-im-avatar` 与平台说明；
- * 只整理载荷列出的文件（群：工作本 + ≤3 份人物档案；单聊：那一份人物档案），不扫目录。
+ * 只整理已附原文或载荷列出的文件（群：工作本 + ≤3 份人物档案；单聊：那一份人物档案），不扫目录。
  */
 export function buildWarmPrompt(platform, chatName, chatId, {
   bookPath = "", people = [], idleMin = 0, single = false,
@@ -696,6 +692,8 @@ export function buildWarmPrompt(platform, chatName, chatId, {
   const memory = memoryLine(bookPath, single, bookInjected);
   if (memory) parts.push(memory);
   if (peopleBlock.length) parts.push(...peopleBlock);
+  const hasPeople = (Array.isArray(people) ? people : [])
+    .some((p) => oneLine(p?.id) && String(p?.path || "").trim());
   const legacy = legacyLine(legacyPath, legacyHistory);
   if (legacy) parts.push(legacy);
   parts.push(closeAfterDays > 0
@@ -703,15 +701,15 @@ export function buildWarmPrompt(platform, chatName, chatId, {
     : "这一轮只做两件事：");
   parts.push("1. 续上下文缓存——不需要输出正文，也不需要汇报缓存状态。");
   const scope = single
-    ? "这一类文件：上面那份人物档案"
-    : (peopleBlock.length
-        ? "这两类文件：会话工作本 + 上面列出的人物档案"
+    ? "这一类：已附或上面列出的人物档案"
+    : (hasPeople
+        ? "这两类：已附或上面列出的会话工作本、人物档案"
         : "这一类文件：会话工作本");
   parts.push(`2. 按 skill 的画像整理规则，只整理${scope}；该归并就归并` +
     "（合并重复、删一次性/已失效、把日期流水改写成结论）；没列出的文件不要动，不要扫目录；" +
     "不需要改就一个字都别改。");
   if (closeAfterDays > 0) {
-    parts.push(`3. 可选收尾判断：只根据上面的记忆文件与本会话已有上下文，看${single ? "这个会话的活是否已经结束" : "这个群的任务是否已经干完"}、` +
+    parts.push(`3. 可选收尾判断：只按已附原文或上面列出的记忆和上下文，看${single ? "这个会话的活是否已经结束" : "这个群的任务是否已经干完"}、` +
       `或这个人的活是否已经结束；确认完成且没有待办，就在 assistant 消息末尾单独写一行` +
       ` [值守收尾] 任务已完成：<≤40 字原因>。插件会记成 ${closeAfterDays} 天观察，` +
       `期间有新消息会自动取消；不确定、还有待办、或只是暂时没消息，就不要写。` +
@@ -719,7 +717,7 @@ export function buildWarmPrompt(platform, chatName, chatId, {
   }
   parts.push("边界：不要拉 IM 消息，不要给任何人发消息，不要调用发送类命令，" +
     "不要把这一轮当成客户来信回复。");
-  parts.push("写不进去（沙箱拒绝）就跳过，不要重试、不要换路径；" +
+  parts.push("写不进去就跳过，不要重试、不要换路径；" +
     "最后用一句话说明「已归并」或「无需改动」，然后结束本轮。");
   return parts.join("\n");
 }

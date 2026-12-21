@@ -74,6 +74,15 @@ export const CASES = {
       selfId: SELF_ID, selfName: SELF_NAME,
     }],
   },
+  // 已确认在投影里：不再复述已附原文与路径，只留仍需路径的未确认档案。
+  "wake-first-attached": {
+    kind: "wake",
+    args: ["feishu", "示例项目群", "oc_demo", [row()], {
+      bookPath: BOOK, people: PEOPLE, firstTurn: true, sendMode: "auto", kind: "group",
+      selfId: SELF_ID, selfName: SELF_NAME,
+      bookInjected: true, injectedPeople: PEOPLE.map((p) => p.id),
+    }],
+  },
   "wake-steady": {
     kind: "wake",
     args: ["feishu", "示例项目群", "oc_demo", [row()], {
@@ -101,6 +110,13 @@ export const CASES = {
     kind: "warm",
     args: ["feishu", "示例项目群", "oc_demo", {
       bookPath: BOOK, people: PEOPLE, idleMin: 30, closeAfterDays: 2,
+    }],
+  },
+  "warm-attached": {
+    kind: "warm",
+    args: ["feishu", "示例项目群", "oc_demo", {
+      bookPath: BOOK, people: PEOPLE, idleMin: 30, closeAfterDays: 2,
+      bookInjected: true, injectedPeople: PEOPLE.map((p) => p.id),
     }],
   },
   desk: {
