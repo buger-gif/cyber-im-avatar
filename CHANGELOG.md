@@ -14,6 +14,23 @@
   缓存 8 按未知忽略、`added` / `mentioned` / `review` 先实时取值、`review` 清理、手动入口
   仍可进探针、等待人数期间 duty 被接管不污染），Node 661 + Python 217 全绿；未发版。
 
+### 压缩后记忆进入当次请求（spec 0102）
+
+- **同请求补回**：成功压缩后的缺失快照仍由 `afterCompactionInjection` 经 `agent.inject`
+  排入；根上下文 `agent/pre-step` waterfall 再把它移到当次决定，位于已认领消息之后、
+  runtime context 之前。压缩产生的首个请求即可看到完整原文，不靠摘要转述、不改写、不截断。
+- **待投去重与保守门**：载荷准备把 `inbox.nextStep` / `nextTurn` 中同 key 同哈希的待投
+  快照算已排队（多份待投任一匹配即可），不再 `inject` 第二份；待投仍不是已提交，不删路径、
+  不更新 delivered。压缩前刚认领、当次决定里已有的同一份被补排时，只撤队列重复件，不再插入。
+  只移本插件结构化来源且属于唯一绑定会话；reject、取消或空的首步保留待投，后续无
+  user 消息的续步仍可带入，不把记忆变成额外空转。
+- **边界**：请求溢出后经 `agent/request-error` 的 retry 不重入 pre-step，该路径仍可能晚
+  一请求，留挂账真机验证；老宿主缺 pre-step / inbox remove 时继续原排队行为。
+- **测试**：新增 6 项回归（memory-context 2、turns 4：待投同哈希不重排与保守路径、
+  压缩完整吞掉后同请求按序补回且 `nextStep` 为空、只吞一份只补一份、全部仍在或压缩失败
+  不补、空闲手动 `/compact` 后下一载荷只有一份、reject / 取消 / 首步空决定保留与续步
+  带入、非本插件来源不被移动），Node 667 + Python 217 全绿；未发版。
+
 ### 技能 / 载荷口径对齐（spec 0100）
 
 - **技能与插件能力对齐**：`SKILL.md` 的受限工具直接列出 `im_watch` / `im_memory` /

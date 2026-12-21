@@ -17,6 +17,7 @@ import { chatPersonId, personRefs } from "./profiles.js";
 import {
   afterCompactionInjection, boundChatsForSession, clearMemoryDelivery,
   noteMemoryCommitted, prepareMemoryInjection, resourceKey,
+  sessionIdOfAgent, takePendingMemoryInjection,
 } from "./memory-context.js";
 import { ProgressCards } from "./progress.js";
 import {
@@ -145,6 +146,8 @@ export class Turns {
     this.announcedPolicy = new Map();
     // DSH 压缩会话后模型可能看不到已声明的口径：清空记录，下一轮补一次。
     this.compactionWatcher = null;
+    // 压缩后补排的原文等宿主认领：pre-step 可在当次请求前把它提入决定（spec 0102）。
+    this.memoryStepWatcher = null;
     // 在飞子 agent（spec 0081）：按父会话映射到值守会话，只用于进度卡保活，不落盘。
     this.subagentRuns = new Map();
     // runId → { platform, chatId }：会话被删/重绑后仍能按 runId 清掉残留保活计数。
@@ -178,6 +181,7 @@ export class Turns {
     this.permissionPresets = hostCtx.permissionPresets || hostCtx.get?.("permissionPresets") || null;
     this.ctx = rootCtx || hostCtx;
     this.watchCompaction(this.ctx);
+    this.watchMemoryStep(this.ctx);
     this.watchSubagents(this.ctx);
     this.watchSteerClaims(this.ctx);
   }
@@ -341,6 +345,35 @@ export class Turns {
       });
     } catch (e) {
       this.logger.warn?.(`[im-standin] compaction watcher unavailable: ${e?.message || e}`);
+    }
+  }
+
+  /**
+   * DSH 的 agent.inject 只能排 next-step：成功压缩刚补排的快照会晚一次请求，
+   * 收尾轮还会多走一步。pre-step waterfall 的 next() 返回后，再把本次新排进
+   * next-step 的本插件快照移到当次决定：已认领消息之后、runtime context 之前。
+   * 只移动本插件结构化来源；reject / 取消 / 首步空决定不移动。
+   */
+  watchMemoryStep(ctx) {
+    if (this.memoryStepWatcher || !ctx?.on) return;
+    try {
+      this.memoryStepWatcher = ctx.on("agent/pre-step", async ({ agent, messages, step, signal }, next) => {
+        const decision = await next();
+        if (decision?.kind !== "enter" || !Array.isArray(decision.messages)
+          || signal?.aborted) return decision;
+        // 空的首步不因补记忆而另起请求；后续 step 可能没有 user 消息（如工具续步），可带入。
+        if (decision.messages.length === 0 && step === 1) return decision;
+        const sid = sessionIdOfAgent(agent);
+        if (!sid || boundChatsForSession(this.state, sid).length !== 1) return decision;
+        const moved = takePendingMemoryInjection(agent, decision.messages);
+        if (!moved.length) return decision;
+        const lastClaimed = Array.isArray(messages)
+          ? decision.messages.findLastIndex((message) => messages.includes(message)) : -1;
+        const at = lastClaimed >= 0 ? lastClaimed + 1 : 0;
+        return { ...decision, messages: decision.messages.toSpliced(at, 0, ...moved) };
+      }, { prepend: true });
+    } catch (e) {
+      this.logger.warn?.(`[im-standin] memory pre-step admission unavailable: ${e?.message || e}`);
     }
   }
 

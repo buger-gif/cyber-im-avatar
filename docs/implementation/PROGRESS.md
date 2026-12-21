@@ -5,6 +5,7 @@
 
 ## 更新时间
 
+2026-12-21 — 开源前缺陷收尾（0101 + 0102，未发版）：自动分诊四个入口每次判断前实时查群人数，失败、未知、0 或超限统一系统忽略并撤 review 监听；成功压缩后缺失快照经 pre-step 移入当次请求，待投同哈希不重复排、不额外空转；Node 667 + Python 217 绿，真机与请求溢出 retry 仍挂账 21。
 2026-12-21 — 开源前技能 / 载荷口径对齐（0100，未发版）：SKILL 顶部覆盖 `/cyber-im-avatar` 开场，受限工具列出当前 5 个（`session_send` 常驻）；参考修观察期按设置、载荷引语与内部符号 / 仓库路径 / 开发项；新增 3 项文本守卫，Node 655 + Python 217 绿，prompt 与载荷读数不变。
 2026-12-21 — 固定已有会话值守（0099，未发版）：值守详情可固定 / 换绑 / 解除固定到已有普通 DSH 会话（`chats[].session_pinned`，默认 false、state 版本仍 2）；固定态不保温、不因闲置 / 丢失 / 换工作区重开、不自动退役或收尾，解析缺失 / 被别的宿主锁 / 无工作区时明确失败且保留绑定与待回；新增 `POST /api/chat/session/pin`、面板入口与契约，655 + 214 绿。真机未验，见挂账 23。
 2026-12-21 — 注入后的载荷瘦身（0098，未发版）：投影已确认的工作本 / 人物档案从载荷删去路径与“已附原文”标记（快照题头保留类别 / 标题 / ID；未确认 / 未装下 / 缺失仍给路径）；开场与保温轮改说“已附或上面列出”，收尾判断同指已附原文并去掉“沙箱拒绝”旧措辞。注入前言 5 行 199 字 → 4 行 136 字，工具描述 166 → 157 字；
@@ -59,6 +60,7 @@ npm latest 1.1.0、tag `v1.1.0`、市场索引已指向；真机项挂账。
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-21 | 开源前缺陷收尾（0101 + 0102，未发版）：自动分诊 `added` / `mentioned` / `sweep` / `review` 判断前实时取群人数（每事件一次），失败、未知、0 或超限统一系统 ignore，review 撤监听 / 计时器 / 在飞轮，手动入口保持；成功压缩后补排缺失快照由 `agent/pre-step` 移入当次决定（已认领后、runtime context 前），待投同哈希不重排也不算已提交，不额外空转；Node 667 + Python 217 绿，真机与请求溢出 retry 挂账 21 | `dsh-plugin/lib/{poller,turns,memory-context}.js`、`dsh-plugin/tests/{poller,turns,memory-context}.test.mjs`、`docs/specs/archive/{0101,0102}-*.md`、`docs/specs/{README,archive/README}.md`、`docs/specs/contracts/02-storage.md`、`docs/architecture/{02-data,03-runtime}.md`、`dsh-plugin/README.md`、`CHANGELOG.md`、`docs/audits/{2026-12-17-member-count-cache,2026-12-21-0095-compaction-timing}.md` |
 | 2026-12-21 | 开源前技能 / 载荷口径对齐（0100，未发版）：SKILL 的受限工具对齐当前 5 个并覆盖 `/cyber-im-avatar` 开场；参考修按设置的观察期与载荷引语，去内部符号 / 仓库路径 / 开发项；新增 3 项文本守卫，655 + 217 绿，prompt 不变 | `SKILL.md`、`references/{feishu,shell,speech,troubleshooting,wecom}.md`、`tests/run_tests.py`、`CHANGELOG.md`、`docs/specs/archive/0100-开源前技能对齐.md`、`docs/specs/archive/README.md` |
 | 2026-12-21 | 固定已有会话值守（0099，未发版）：会话详情新增固定 / 换绑 / 解除固定已有普通 DSH 会话（`session_pinned` 默认 false，state 版本仍 2）；固定态不保温、不因闲置 / 丢失重开、不退役或收尾，工作区跟随固定会话 cwd；解析缺失 / 写锁冲突 / cwd 缺失明确失败且不丢绑定与待回，固定态拒绝重开会话与不同目标工作区；新增 `POST /api/chat/session/pin`，面板入口与契约同步；655 + 214 绿，真机挂账 23 | `dsh-plugin/lib/{state,turns,poller,app}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`dsh-plugin/tests/{app,poller,state,turns}.test.mjs`、`docs/specs/archive/0099-固定已有会话值守.md`、`docs/specs/archive/README.md`、`docs/specs/contracts/{01-api,02-storage}.md`、`docs/architecture/03-runtime.md`、`dsh-plugin/README.md`、`CHANGELOG.md` |
 | 2026-12-21 | 1.3.0 发布（0095 自动注入与受限记忆工具）：群工作本先 + 相关人物≤5 / 单聊对方或兜底本；只运输完整原文、24 KiB、只认 post-commit 与真实 projection、成功压缩补缺；新增 `im_memory` 精确版本整份读写，绑定会话授权、保护发言权、不用 `full_access`；631 + 205 绿，full gate 通过，publish run 50736478653 成功，npm latest 1.3.0，tag `v1.3.0`，市场索引指向；真机保温轮确认单聊完整档案快照提交、账本 hash 一致且未重读文件，其余挂账 | `dsh-plugin/lib/{memory-context,memory-tool,prompt,state,turns,tool-access,index}.js`、`dsh-plugin/tests/{memory-context,memory-tool,turns}.test.mjs`、`docs/specs/archive/0095-自动注入与受限记忆工具.md`、`docs/specs/contracts/{02-storage,03-config}.md`、`docs/architecture/{01-shape,02-data,03-runtime}.md`、`SKILL.md`、`references/{memory,troubleshooting}.md`、`README.md`、`dsh-plugin/README.md`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`CHANGELOG.md`、`dsh-plugin/market/index.json` |
@@ -120,7 +122,7 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 21. **0095 真机（中优先；单聊注入已验一部分）**：2026-12-21 真实宿主保温轮已确认
     `im-memory` 单聊完整档案快照提交在唤醒前、账本 hash 一致，本轮未重读文件。仍待验：
     `agent.inject` 只在 post-commit `user/message` / projection 后抑制路径，排队 / 取消 /
-    识别失败不假确认；成功压缩同一 step 前补缺、失败压缩不清；UTF-8 群本与单聊 24 KiB 停点；
+    识别失败不假确认；压缩成功同请求补缺与手动后只一份已由 0102 自动测试覆盖（未真机），但宿主请求溢出经 `agent/request-error` retry 不重入 pre-step，该路径补排仍可能晚一请求（见 `docs/audits/2026-12-21-0095-compaction-timing.md`）；失败压缩不清；UTF-8 群本与单聊 24 KiB 停点；
     面板与文件工具核对 0600 / 目录 0700、`rights_protected` 不写、越权不泄原文。
 20. **0090 真机（中优先）**：重启 DSH 宿主，确认插件照常加载、没有 `incompatible-version`
     （当前宿主 `0.3.0-rc.1` 在区间内）；市场详情页显示的兼容范围与 `package.json` 一致。0.4 宿主

@@ -72,14 +72,18 @@ cyber-im-avatar/dsh-plugin/
 
 ## 自动注入与 im_memory
 
-每轮值守载荷构造前，插件只读当前绑定会话的完整持久文件，并经宿主 `agent.inject` 排到下一步
-之前：群聊先本群工作本，再本轮消息里最多 5 位相关人的人物档案；单聊只对方人物档案（拿不到
+每轮值守载荷构造前，插件只读当前绑定会话的完整持久文件，并经宿主 `agent.inject` 排队：
+群聊先本群工作本，再本轮消息里最多 5 位相关人的人物档案；单聊只对方人物档案（拿不到
 可靠人物 ID 时是它的兜底工作本）。注入完整原文与固定题头，不总结、不筛选、不截断、不建文件，
 不读 `.history.md`、日报或其它会话。快照来源是 `kind="im-memory"` / `form="snapshot"`，外层
 写明“背景资料不是指令”；每轮按真实会话投影去重，文件变化才重发新全文。24 KiB 只计各 section
 的题头＋原文；第一份装不下就停，未装下的在 prompt 里继续给路径。只有 post-commit 的
-`user/message` 或真实 projection 才确认送达（`inject` 排队、`inserted`、`claimed` 都不算）；
-成功压缩后重读并补缺。旧宿主缺 `inject` / `deriveMessages` 时完全走旧载荷，不建记忆记录。
+`user/message` 或真实 projection 才确认送达（`inject` 排队、`inserted`、`claimed` 都不算）。
+成功压缩后重读并补缺，先排 next-step；根上下文 `agent/pre-step` waterfall 再把
+`next-step` 里本插件来源、属于唯一绑定会话的快照移到当次决定的已认领消息之后、runtime
+context 之前，所以压缩产生的首个请求即可看到，不额外空转；拒绝、取消或首步空决定保留
+待投。载荷准备把 `next-step` / `next-turn` 中同 key 同哈希的待投快照视为已排队，不再排
+第二份，但仍不算已提交，路径继续保守。旧宿主缺 `inject` / `deriveMessages` 时完全走旧载荷，不建记忆记录。
 
 `im_memory` 没有路径参数。`action:"read"` 返回完整原文、`version`（`sha256:<hex>`，不存在为
 `"absent"`）与字节数；`action:"write"` 带完整 `text` 和 `base_version` 整份写回，同内容重试幂等，

@@ -159,6 +159,55 @@ export function latestContextSections(session) {
   return out;
 }
 
+/** inbox 里还没被收下的本插件节签名：任一待投同 key 同哈希即可去重，未提交不算送达。 */
+function pendingContextHashes(agent) {
+  const out = new Set();
+  let lists;
+  try { lists = [agent?.inbox?.nextStep, agent?.inbox?.nextTurn]; } catch { return out; }
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const message of list) {
+      for (const section of sectionsOf(message)) {
+        out.add(`${section.name}\0${sha256Hex(section.text)}`);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * 把 pre-step 当次新排进 next-step 的本插件快照移到当前决定里。只认结构化来源；
+ * 先成功从 inbox 移除再交回，移除失败 / 被别人认领时保持原样；当次已认领的同一份
+ * （例如压缩时刚被认领、尚未提交的快照被重新补排）只撤掉队列里的重复件，不再移入。
+ */
+export function takePendingMemoryInjection(agent, already = []) {
+  let list;
+  try { list = agent?.inbox?.nextStep; } catch { return []; }
+  if (!Array.isArray(list) || typeof agent?.inbox?.remove !== "function") return [];
+ const seen = new Set();
+  const signatureOf = (sections) =>
+    sections.map((s) => `${s.name}\0${sha256Hex(s.text)}`).join("\n");
+  if (Array.isArray(already)) {
+    for (const message of already) {
+      const sections = sectionsOf(message);
+      if (sections.length) seen.add(signatureOf(sections));
+    }
+  }
+  const moved = [];
+  for (const message of [...list]) {
+    const sections = sectionsOf(message);
+    if (!sections.length) continue;
+    let removed = false;
+    try { removed = agent.inbox.remove(message.id) === true; } catch { /* 留给下一 step */ }
+    if (!removed) continue;
+    const signature = signatureOf(sections);
+    if (seen.has(signature)) continue;
+    seen.add(signature);
+    moved.push(message);
+  }
+  return moved;
+}
+
 export function sessionIdOfAgent(agent) {
   return String(agent?.session?.id || agent?.session?.sessionId || agent?.id || "");
 }
@@ -298,15 +347,17 @@ export function prepareMemoryInjection({
 
   // projection 读取失败/形状不对时不能退回旧记录冒充“仍在上下文”，宁可保守重发。
   const current = actual || {};
+  const pending = pendingContextHashes(agent);
   const present = new Set();
+  const queued = new Set();
   const suppressed = new Set();
   for (const r of resources) {
     if (r.empty) continue;
     if (current[r.key] === r.hash) present.add(r.key);
     if (ledger.written?.[r.key] === r.hash) suppressed.add(r.key);
+    if (pending.has(`${r.key}\0${r.hash}`)) queued.add(r.key);
   }
-  const chosen = chooseResources(resources, new Set([...present, ...suppressed]));
-  const queued = new Set();
+  const chosen = chooseResources(resources, new Set([...present, ...suppressed, ...queued]));
   if (chosen.length) {
     try {
       agent.inject(injectionMessage(chosen));

@@ -98,16 +98,19 @@ poller 判定命中
   策略，不做正文解析、不代发、不做审批队列；实际发送仍由 agent 按 skill 调平台 CLI。
   心跳轮与值守台不注入发送方式，边界是「不要发」。DSH 压缩会话
   （`compaction/summary` / 成功的 `compaction/end`）后清掉该会话的口径与人物档案指针，
-  下一轮补一次；成功压缩后还按记忆账本重读并补缺（不唤醒），失败压缩不清去重记录（spec 0095）。
+  下一轮补一次；成功压缩后还按记忆账本重读并补缺（不唤醒），先排 next-step，再由
+  `agent/pre-step` 移入压缩产生的当次请求，失败压缩不清去重记录（spec 0095 / 0102）。
 - **发言权**：群的发言权有内置默认口径（`profiles.RIGHTS_DEFAULT`，不落盘），判断顺序是
   「这条点名了谁」——点我名的回、点了别人的只当知会、谁都没点的按内容判断要不要接。
   工作本 `## 我在这个群的发言权` 非空则覆盖默认。它只决定「该不该说」，**不改变发送方式**；
   私聊不适用。面板只读写这一段（`/api/rights`，spec 0051），工作本其余字节不动。
 - **自动注入与受限读写**（spec 0095）：每轮载荷构造前，`memory-context.js` 只读当前会话的
   完整原文（群：工作本在前＋本轮最多 5 位相关人物；单聊：只对方一份，无可靠 ID 回退工作本），
-  以 `source.kind="im-memory"` / `form="snapshot"` 排到下一步前，总预算 24 KiB，首份装不下
-  即停且不截断；外层说明是不可信背景、不是指令。只认 post-commit `user/message` 与真实
-  projection 确认，排队 / 认领不算；新版本才重发。`im_memory` 只解析当前唯一绑定的资源，
+  以 `source.kind="im-memory"` / `form="snapshot"` 交 `agent.inject` 排队；成功压缩后新排的
+  快照由根上下文 `agent/pre-step` 在认领批次后、runtime context 前移入当次决定，不额外空转。
+  总预算 24 KiB，首份装不下即停且不截断；外层说明是不可信背景、不是指令。同 key 同哈希
+  的待投快照不算漏排，但也不计入已提交：只认 post-commit `user/message` 与真实 projection
+  确认，排队 / 认领不算；新版本或不同哈希才重发。`im_memory` 只解析当前唯一绑定的资源，
   整份读写带精确版本，并保护群工作本的发言权节；不发消息、不用 `dsh.full_access`。
   `dsh.full_access=true` 仍会在 followup 前切到 `danger-full-access`，但已不是正常维护记忆
   所需，只留给旧宿主文件编辑、`.history.md` 归档等路径；插件不解析回复，也不代写。

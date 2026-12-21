@@ -10,6 +10,7 @@ import { Profiles } from "../lib/profiles.js";
 import {
   MEMORY_INJECTION_BUDGET, MEMORY_SOURCE_FORM, MEMORY_SOURCE_KIND, MEMORY_SOURCE_ORIGIN,
   afterCompactionInjection, noteMemoryCommitted, prepareMemoryInjection, resourceKey,
+  takePendingMemoryInjection,
 } from "../lib/memory-context.js";
 
 function sha(text) {
@@ -293,6 +294,91 @@ test("after successful compaction: missing resources are re-read and only gaps r
   assert.deepEqual(ledger.written, {});
   assert.deepEqual(ledger.keys, keys, "压缩恢复保持原来的顺序与候选全集");
   assert.equal(ledger.keys.length, 3);
+});
+
+test("prepare skips a snapshot already pending at the same hash and keeps paths conservative", () => {
+  const { state, profiles, chat } = setup();
+  chat.dsh_session = "sid-pending";
+  writeAt(profiles.pathFor("feishu", "oc_group", "示例群"), "# 示例群工作本\n\n旧工作本");
+  const inbox = {
+    nextStep: [], nextTurn: [],
+    remove(id) {
+      for (const list of [this.nextStep, this.nextTurn]) {
+        const at = list.findIndex((m) => m?.id === id);
+        if (at >= 0) { list.splice(at, 1); return true; }
+      }
+      return false;
+    },
+  };
+  const view = { messages: [], injected: [] };
+  const agent = {
+    id: "sid-pending", session: { id: "sid-pending", deriveMessages: () => view.messages },
+    inbox,
+    inject(message) { view.injected.push(message); inbox.nextStep.push(message); },
+  };
+  const opts = { state, profiles, chat, agent, selfId: "ou_self", messages: [] };
+  const first = prepareMemoryInjection(opts);
+  assert.equal(view.injected.length, 1);
+  assert.deepEqual([...first.queuedKeys], [resourceKey("book", "feishu", "oc_group")]);
+
+  // 还是同一 hash 的待投快照：不排第二份，presentKeys 仍为空（尚未提交不能删路径）。
+  const again = prepareMemoryInjection(opts);
+  assert.equal(view.injected.length, 1);
+  assert.equal(inbox.nextStep.length, 1);
+  assert.equal(again.presentKeys.size, 0);
+  assert.equal(again.queuedKeys.has(resourceKey("book", "feishu", "oc_group")), true);
+
+  // 多个不同版本的待投快照中，当前哈希只要命中任意一份就仍算已排队（不能看最后一份）。
+  writeAt(profiles.pathFor("feishu", "oc_group", "示例群"), "# 示例群工作本\n\n新工作本");
+  const changed = prepareMemoryInjection(opts);
+  assert.equal(view.injected.length, 2);
+  assert.deepEqual([...changed.queuedKeys], [resourceKey("book", "feishu", "oc_group")]);
+  writeAt(profiles.pathFor("feishu", "oc_group", "示例群"), "# 示例群工作本\n\n旧工作本");
+  const reverted = prepareMemoryInjection(opts);
+  assert.equal(view.injected.length, 2, "旧哈希仍在待投队列，不能因最后一份是新哈希再排一次");
+  assert.deepEqual([...reverted.queuedKeys], [resourceKey("book", "feishu", "oc_group")]);
+  assert.equal(inbox.nextStep.length, 2);
+
+  // 非本插件来源不能被搬；重复的同一份快照被移除；每个不同哈希只交回一份。
+  const foreign = { id: "foreign", role: "user", content: [], source: { kind: "user", form: "text" } };
+  inbox.nextStep.unshift(foreign, inbox.nextStep[0]);
+  const moved = takePendingMemoryInjection(agent);
+  assert.equal(moved.length, 2);
+  assert.deepEqual(inbox.nextStep.map((m) => m.id), ["foreign"]);
+  assert.deepEqual(moved[0].source.sections, view.injected[0].source.sections);
+  assert.deepEqual(moved[1].source.sections, view.injected[1].source.sections);
+});
+
+test("after compaction, a queued gap is not queued again by the next payload", () => {
+  const { state, profiles, chat } = setup();
+  chat.dsh_session = "sid-manual-compact";
+  writeAt(profiles.pathFor("feishu", "oc_group", "示例群"), "# 示例群工作本\n\n完整工作本");
+  const inbox = { nextStep: [], nextTurn: [], remove() { return false; } };
+  const view = { messages: [], injected: [] };
+  const agent = {
+    id: "sid-manual-compact",
+    session: { id: "sid-manual-compact", deriveMessages: () => view.messages },
+    inbox,
+    inject(message) { view.injected.push(message); inbox.nextStep.push(message); },
+  };
+  const opts = { state, profiles, chat, agent, selfId: "ou_self", messages: [] };
+  prepareMemoryInjection(opts);
+  const first = view.injected[0];
+  inbox.nextStep.shift(); // 宿主认领并提交第一份（claimed 已不在队列）
+  view.messages = [first];
+  noteMemoryCommitted({ state, sessionId: "sid-manual-compact", message: first });
+
+  // 空闲手动压缩：原文从 projection 消失，afterCompaction 在 next-step 排回一份。
+  view.messages = [];
+  const result = afterCompactionInjection(opts);
+  assert.equal(result.injected.length, 1);
+  assert.equal(inbox.nextStep.length, 1);
+  const queueBefore = inbox.nextStep.length;
+  const again = prepareMemoryInjection(opts);
+  assert.equal(inbox.nextStep.length, queueBefore, "下一次载荷不能重复排同一份");
+  assert.equal(view.injected.length, 2, "原始提交一份 + 压缩后唯一补排一份");
+  assert.equal(again.presentKeys.size, 0);
+  assert.equal(again.queuedKeys.has(resourceKey("book", "feishu", "oc_group")), true);
 });
 
 test("ledger normalization accepts only whitelist shape and loads old state unchanged", () => {

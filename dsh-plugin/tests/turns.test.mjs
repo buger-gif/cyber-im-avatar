@@ -340,6 +340,7 @@ class FakeHost {
     this.events = [];
     this.listeners = new Set();
     this.claimListeners = new Set();
+    this.preStepListeners = [];
     this.subagentListeners = { start: new Set(), end: new Set() };
     this.followups = [];
     this.created = [];
@@ -408,6 +409,13 @@ class FakeHost {
           this.claimListeners.add(cb);
           return () => this.claimListeners.delete(cb);
         }
+        if (name === "agent/pre-step") {
+          this.preStepListeners.push(cb);
+          return () => {
+            const at = this.preStepListeners.indexOf(cb);
+            if (at >= 0) this.preStepListeners.splice(at, 1);
+          };
+        }
         if (name === "subagent/start" || name === "subagent/end") {
           const kind = name.split("/")[1];
           this.subagentListeners[kind].add(cb);
@@ -417,6 +425,7 @@ class FakeHost {
         this.listeners.add(cb);
         return () => this.listeners.delete(cb);
       },
+      get: (name) => (name === "agents" ? { list: () => [this.agent] } : undefined),
     };
   }
   emit(event) {
@@ -427,6 +436,31 @@ class FakeHost {
   }
   emitSubagent(kind, info) {
     for (const cb of this.subagentListeners[kind]) cb(info);
+  }
+  /**
+   * 简化宿主 waterfall：先注册的 listener 包在外层；最后按 base 把 runtime context
+   * 接在认领消息后。本轮不改 compaction 本身，测试直接 emit 压缩事件再跑 pre-step。
+   */
+  async preStep({
+    messages = [], step = 1, turn = 1, signal = new AbortController().signal,
+    runtimeContext = null,
+  } = {}) {
+    const listeners = [...this.preStepListeners];
+    let at = 0;
+    const dispatch = async () => {
+      if (at >= listeners.length) {
+        return {
+          kind: "enter",
+          messages: runtimeContext === null ? [...messages] : [...messages, runtimeContext],
+        };
+      }
+      const listener = listeners[at++];
+      return listener({
+        agent: this.agent, messages, step, turn, signal,
+        modelSelection: { provider: "test", model: "test-model" },
+      }, dispatch);
+    };
+    return dispatch();
   }
 }
 
@@ -471,6 +505,15 @@ function setup(hostOpts, extra = {}) {
   const turns = new Turns({ state, profiles, logger: { warn() {}, info() {}, error() {} }, ...extra });
   turns.setHost(host, host.ctx);
   return { dir, state, profiles, chat, host, turns };
+}
+
+function queueMemoryInbox(host) {
+  const queued = [];
+  host.agent.inject = (message) => {
+    queued.push(message);
+    host.agent.inbox.nextStep.push(message);
+  };
+  return queued;
 }
 
 function png(dir, name = "img.png") {
@@ -2772,6 +2815,191 @@ test("payload injects complete memory before followup; only committed projection
   assert.doesNotMatch(prompt, new RegExp(bookPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.doesNotMatch(prompt, /- .* · ou_other/);
   assert.doesNotMatch(prompt, new RegExp(personPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+});
+
+test("successful compaction promotes only its queued gap before runtime context in the same pre-step", async () => {
+  const { chat, profiles, host, turns } = setup({ kind: "group", removeResult: true });
+  chat.dsh_session = "session-1";
+  const bookPath = profiles.pathFor("feishu", "oc_abc", chat.name);
+  const personPath = profiles.personPathFor("feishu", "ou_other");
+  fs.mkdirSync(path.dirname(bookPath), { recursive: true });
+  fs.mkdirSync(path.dirname(personPath), { recursive: true });
+  fs.writeFileSync(bookPath, "# 示例群工作本\n\n完整群规原文");
+  fs.writeFileSync(personPath, "# 客户\n\n完整人物档案原文");
+  const queued = queueMemoryInbox(host);
+  const batch = chat.recent.filter((m) => m.msg_id === "base");
+
+  const first = await turns.payload(chat, host.agent, batch);
+  assert.equal(queued.length, 1);
+  host.agent.inbox.nextStep.shift(); // 宿主认领第一份，随后 post-commit 确认
+  host.emit({ type: "user/message", data: queued[0] });
+  host.agent.session.deriveMessages = () => [queued[0]];
+  const preCompact = await turns.payload(chat, host.agent, batch);
+  assert.equal(preCompact.message.content[0].text.includes(bookPath), false,
+    "压缩前载荷按真实投影省略路径，等于声称已附原文");
+
+  // 压缩把完整快照都吞掉：补缺先排 next-step，再由 pre-step 移入当次决定。
+  host.agent.session.deriveMessages = () => [];
+  host.emit({ type: "compaction/end", data: {} });
+  assert.equal(queued.length, 2);
+  const recovered = queued[1];
+  assert.deepEqual(recovered.source.sections.map((s) => s.name), [
+    resourceKey("book", "feishu", "oc_abc"), resourceKey("person", "feishu", "ou_other"),
+  ]);
+  assert.ok(recovered.content[0].text.includes("完整群规原文"));
+  assert.ok(recovered.content[0].text.includes("完整人物档案原文"));
+  assert.equal(host.agent.inbox.nextStep.length, 1);
+
+  const runtime = { id: "runtime-context", role: "user", content: [], source: { kind: "runtime-context" } };
+  const decision = await host.preStep({
+    messages: [first.message], runtimeContext: runtime,
+  });
+  assert.deepEqual(decision.messages.map((m) => m.id), [
+    first.message.id, recovered.id, runtime.id,
+  ], "补回原文属于压缩产生的当次请求，位于认领批次后、runtime context 前");
+  assert.equal(host.agent.inbox.nextStep.length, 0, "已移入当次决定，没有残留 next-step 多跑一步");
+  host.emit({ type: "user/message", data: recovered });
+  const ledger = turns.state.data.memory_injection["session-1"];
+  assert.ok(Object.keys(ledger.delivered).length >= 2, "当次请求提交后照常记 delivered");
+
+  // 压缩前刚被认领、当次决定里已经带着同一份快照：压缩补排的重复件只从队列撤掉，不再插入。
+  host.agent.session.deriveMessages = () => [];
+  host.emit({ type: "compaction/end", data: {} });
+  assert.equal(queued.length, 3);
+  const deduped = await host.preStep({ messages: [recovered], runtimeContext: runtime });
+  assert.equal(deduped.messages.filter((m) => m.source?.kind === "im-memory").length, 1);
+  assert.deepEqual(deduped.messages.map((m) => m.id), [recovered.id, runtime.id]);
+  assert.equal(host.agent.inbox.nextStep.length, 0, "重复件已撤出队列，不再留给后续请求");
+});
+
+test("partial compaction re-adds only the swallowed section and failed compaction adds nothing", async () => {
+  const firstRun = setup({ kind: "group", removeResult: true });
+  {
+    const { chat, profiles, host, turns } = firstRun;
+    chat.dsh_session = "session-1";
+    const bookPath = profiles.pathFor("feishu", "oc_abc", chat.name);
+    const personPath = profiles.personPathFor("feishu", "ou_other");
+    fs.mkdirSync(path.dirname(bookPath), { recursive: true });
+    fs.mkdirSync(path.dirname(personPath), { recursive: true });
+    fs.writeFileSync(bookPath, "# 示例群工作本\n\n完整群规原文");
+    fs.writeFileSync(personPath, "# 客户\n\n完整人物档案原文");
+    const queued = queueMemoryInbox(host);
+    await turns.payload(chat, host.agent, chat.recent.filter((m) => m.msg_id === "base"));
+    const first = queued[0];
+    host.agent.inbox.nextStep.shift();
+    host.emit({ type: "user/message", data: first });
+    const kept = {
+      source: {
+        ...first.source, sections: [first.source.sections[1]],
+      },
+    };
+    host.agent.session.deriveMessages = () => [kept];
+    host.emit({ type: "compaction/end", data: {} });
+    assert.equal(queued.length, 2);
+    assert.deepEqual(queued[1].source.sections.map((s) => s.name), [
+      resourceKey("book", "feishu", "oc_abc"),
+    ]);
+  }
+
+  const secondRun = setup({ kind: "group", removeResult: true });
+  {
+    const { chat, profiles, host, turns } = secondRun;
+    chat.dsh_session = "session-1";
+    const bookPath = profiles.pathFor("feishu", "oc_abc", chat.name);
+    fs.mkdirSync(path.dirname(bookPath), { recursive: true });
+    fs.writeFileSync(bookPath, "# 示例群工作本\n\n完整群规原文");
+    const queued = queueMemoryInbox(host);
+    const initial = await turns.payload(chat, host.agent, []);
+    host.agent.inbox.nextStep.shift();
+    host.emit({ type: "user/message", data: queued[0] });
+    host.agent.session.deriveMessages = () => [queued[0]];
+    host.emit({ type: "compaction/end", data: { error: "summarize failed" } });
+    assert.equal(queued.length, 1, "失败压缩没有替换上下文，不补排");
+    assert.equal(host.agent.inbox.nextStep.length, 0);
+    const decision = await host.preStep({ messages: [initial.message] });
+    assert.deepEqual(decision.messages.map((m) => m.id), [initial.message.id]);
+
+    host.emit({ type: "compaction/end", data: {} });
+    assert.equal(queued.length, 1, "全部原文仍在 projection 时也没有缺份可补");
+    assert.equal(host.agent.inbox.nextStep.length, 0);
+  }
+});
+
+test("idle manual compaction followed by the next payload keeps only one queued snapshot", async () => {
+  const { chat, profiles, host, turns } = setup({ kind: "group", removeResult: true });
+  chat.dsh_session = "session-1";
+  const bookPath = profiles.pathFor("feishu", "oc_abc", chat.name);
+  fs.mkdirSync(path.dirname(bookPath), { recursive: true });
+  fs.writeFileSync(bookPath, "# 示例群工作本\n\n完整群规原文");
+  const queued = queueMemoryInbox(host);
+  await turns.payload(chat, host.agent, []);
+  host.agent.inbox.nextStep.shift();
+  host.emit({ type: "user/message", data: queued[0] });
+  host.agent.session.deriveMessages = () => [queued[0]];
+  host.agent.session.deriveMessages = () => [];
+  host.emit({ type: "compaction/end", data: {} });
+  assert.equal(queued.length, 2);
+  assert.equal(host.agent.inbox.nextStep.length, 1);
+
+  const next = await turns.payload(chat, host.agent, chat.recent.filter((m) => m.msg_id === "base"));
+  assert.equal(queued.length, 2, "下一次载荷识别已排同哈希快照，不再 inject 第二份");
+  assert.equal(host.agent.inbox.nextStep.length, 1);
+  assert.ok(next.message.content[0].text.includes(bookPath), "待投不是已提交，仍保留路径");
+
+  // 宿主认领唯一的待投快照后进入 pre-step（next-step 已不在 inbox，无需也不应再移动）。
+  const claimed = host.agent.inbox.nextStep.splice(0, 1)[0];
+  const runtime = { id: "runtime-context", role: "user", content: [], source: { kind: "runtime-context" } };
+  const decision = await host.preStep({
+    messages: [claimed, next.message], runtimeContext: runtime,
+  });
+  const memoryMessages = decision.messages.filter((m) => m.source?.kind === "im-memory");
+  assert.equal(memoryMessages.length, 1, "认领 + 载荷后本次仍只有一份记忆快照");
+  assert.equal(host.agent.inbox.nextStep.length, 0);
+});
+
+test("pre-step keeps pending memory on reject, empty, aborted, then admits it on a real step", async () => {
+  const { chat, profiles, host, turns } = setup({ kind: "group", removeResult: true });
+  chat.dsh_session = "session-1";
+  const bookPath = profiles.pathFor("feishu", "oc_abc", chat.name);
+  fs.mkdirSync(path.dirname(bookPath), { recursive: true });
+  fs.writeFileSync(bookPath, "# 示例群工作本\n\n完整群规原文");
+  const queued = queueMemoryInbox(host);
+  await turns.payload(chat, host.agent, []);
+  host.agent.inbox.nextStep.shift();
+  host.emit({ type: "user/message", data: queued[0] });
+  host.agent.session.deriveMessages = () => [];
+  host.emit({ type: "compaction/end", data: {} });
+  assert.equal(queued.length, 2);
+  assert.equal(host.agent.inbox.nextStep.length, 1);
+  let reject = false;
+  host.ctx.on("agent/pre-step", async (_payload, next) => (reject ? { kind: "reject" } : next()));
+  const claimed = { id: "claimed", role: "user", content: [], source: { kind: "user", form: "text" } };
+
+  reject = true;
+  const denied = await host.preStep({ messages: [claimed] });
+  assert.equal(denied.kind, "reject");
+  assert.equal(host.agent.inbox.nextStep.length, 1);
+  reject = false;
+  const empty = await host.preStep({ messages: [] });
+  assert.equal(empty.kind, "enter");
+  assert.equal(empty.messages.length, 0);
+  assert.equal(host.agent.inbox.nextStep.length, 1, "空决定不把待投快照变成独立的一步");
+  const abort = new AbortController();
+  abort.abort();
+  const cancelled = await host.preStep({ messages: [claimed], signal: abort.signal });
+  assert.equal(cancelled.kind, "enter");
+  assert.deepEqual(cancelled.messages.map((m) => m.id), ["claimed"]);
+  assert.equal(host.agent.inbox.nextStep.length, 1);
+  const admitted = await host.preStep({ messages: [claimed] });
+  assert.deepEqual(admitted.messages.map((m) => m.id), ["claimed", queued[1].id]);
+  assert.equal(host.agent.inbox.nextStep.length, 0);
+
+  // 后续 step 可能没有新的 user 消息（工具续步），待投快照仍可进入这一次请求。
+  host.emit({ type: "compaction/end", data: {} });
+  assert.equal(host.agent.inbox.nextStep.length, 1);
+  const continuation = await host.preStep({ messages: [], step: 2 });
+  assert.deepEqual(continuation.messages.map((m) => m.id), [queued[2].id]);
+  assert.equal(host.agent.inbox.nextStep.length, 0);
 });
 
 test("memory ledger commits only on matching post-commit events and clears only on successful compaction", () => {
