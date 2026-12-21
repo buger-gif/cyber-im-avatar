@@ -1,8 +1,8 @@
 # Changelog
 
-## 未发布
+## 1.3.0 — 2026-12-21
 
-### 自动注入与受限记忆工具（spec 0095）
+### 1.3.0：自动注入与受限记忆工具（spec 0095）
 
 > 值守时人物档案与群工作本每轮只给文件路径，agent 得先读；普通会话又写不进
 > `~/.im-standin/profiles/`，为维护记忆只能打开完整文件访问，等于放开整个 home。
@@ -22,7 +22,8 @@
   `rights_protected`，只能走面板；其它章节正常保留。写入只落盘、不发消息；不需要
   `dsh.full_access`，`dsh.full_access` 留作旧路径兼容。`dsh.tools_non_duty=false` 时普通
   会话也看不到 `im_memory`，值守会话仍可用。面板工具提示与技能、架构与存储契约同步更新。
-  自动测试新增并覆盖 20 例（Node 631 项）；真机挂账见 `docs/implementation/PROGRESS.md`。
+  自动测试新增并覆盖 20 例（Node 631 项）；真实宿主保温轮已确认单聊完整人物档案经
+  `im-memory` 快照送达且账本哈希一致，其余真机项挂账见 `docs/implementation/PROGRESS.md`。
 
 ## 1.2.1 — 2026-12-16
 
