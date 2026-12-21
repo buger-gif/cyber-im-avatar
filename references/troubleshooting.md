@@ -160,8 +160,10 @@ DSH 壳内没有监听进程。先在面板确认：
   `profiles/<platform>/<chat_id>.md`。
 - 画像超 12KB / 写不进：每份 8KB 软 / 12KB 硬，超限拒写；先整理「历史结论」，缩小时归档
   `<文件>.history.md`。
-- `FS_SANDBOX_DENIED`：设置页开「完整文件访问」（`dsh.full_access=true`）；默认
-  `workspace-write` 只允许写会话工作区。
+- `FS_SANDBOX_DENIED`：先看是什么写操作。记忆读写优先用 `im_memory`，它只写本会话绑定资源，
+  **不需要** `dsh.full_access`；工具不可用 / 旧宿主改走文件路径、`.history.md` 归档、旧画像
+  迁移或写其它文件被默认 `workspace-write` 挡住时，才考虑设置页「完整文件访问」
+  （`dsh.full_access=true`）。不接受就如实报告，不绕过。
 - 面板刚改过档案、agent 又覆盖：面板写入带 `base_mtime`，冲突会提示重新加载；agent 写前重读。
 - 删除会话后人物档案还在：符合预期——人物档案跨会话保留，删它走面板「服务对象 → 人物」。
 - 权限：目录 700、文件 600；`ls -l ~/.im-standin/profiles/` 核对，别用 root 建。

@@ -17,6 +17,7 @@
 | runtime | object | `cycles` / `last_cycle_at` / `last_cycle_ms` / `last_result` / `streams` / `stream`；给体检页显示。`streams.<platform>` = `since`（该平台账号流游标）/ `at` / `ok` / `error` / `scanned` / `matched` / `truncated_at` / `missed` / `backfilled`（累计补拉条数）/ `overflow_ok`（最近一次截断补拉是否完整，`null`=还没发生）；`stream` 是飞书旧别名，首次写入时同步。完整读完游标推进到本轮窗口终点，截断时钉在窗口起点（窗口固定回看 120 秒、最长 10 分钟）；`truncated_at` 之后的漏读由逐会话 `fetchSince` 补拉，慢车道再对账 |
 | desk | object | 值守台的全局状态；见「desk 对象」 |
 | chats | object | `"<platform>:<chat_id>"` → 会话对象 |
+| memory_injection | object | 按 DSH 会话 ID 记录自动注入的送达核查与相关人授权；只存资源键、人物 ID 和哈希，不存正文或路径；见「memory_injection 账本」 |
 
 ## chats 里的会话对象
 
@@ -156,6 +157,25 @@
 正文清理：`setMessageState(..., replied|ignored)`、`markEarlierReplied()`、`chatBlock()`、
 `ignoreUnwatched()` 都会把 `content` 置空。指针行不按时间删除——消息再次进入拉取窗口时还要靠
 `msg_id` 去重；超过 10 条只留最新 10 条（未投递的命中除外），更早的正文去平台在线查。
+
+## memory_injection 账本
+
+用于自动注入去重与 `im_memory` 的授权，不含原文、消息或绝对路径。每个 DSH 会话 ID 对应一条
+记录，按最近使用顺序保留最多 64 条；加载时只保留白名单形状，非法项丢弃。旧 state 缺该字段按
+`{}` 读取，无需迁移。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `v` | number | 固定为 1 |
+| `chat` | string | 绑定的 `"<platform>:<chat_id>"`；与当前绑定不符时记录不授权、不用于去重 |
+| `keys` | array | 最近候选资源的稳定键（`book:<platform>:<chat_id>` / `person:<platform>:<person_id>`）与顺序，最多 64；压缩后据此重读补发 |
+| `delivered` | object | 资源键 → 64 位小写十六进制 SHA-256 裸哈希；只记已被 projection 或 post-commit `user/message` 确认的完整注入节，加载时最多保留 256 项 |
+| `written` | object | 同样的资源键 → 哈希；本会话 `im_memory` 刚写入的同内容暂不回注，加载时最多保留 256 项 |
+| `people` | array | 本会话真实出现过或已注入的人物 ID，最多 50 个，去重并按出现顺序；用于群 `im_memory` 的 `person` 授权 |
+
+哈希对应宿主快照 `source.sections[].text`（题头＋原文）的 UTF-8；`delivered` / `written` 只存裸
+hex，工具返回值才加 `sha256:` 前缀。注入排队、`inbox/inserted`、`inbox/claimed` 都不写
+`delivered`；成功压缩清空该会话的 `delivered` / `written`，保留 `keys` / `people` 后按投影重判。
 
 ## 画像文件
 

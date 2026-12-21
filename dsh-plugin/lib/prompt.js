@@ -178,8 +178,13 @@ function formatMsgLine(m, mediaInfo = null, platform = "", dupNames = null, self
  * 记忆文件行：群两层（会话工作本 + 人物档案），单聊只有对方的人物档案一份（spec 0035）。
  * 插件只给路径与归属，不读正文、不判断内容；怎么写归 references/memory.md。
  */
-function memoryLine(bookPath, single = false) {
+function memoryLine(bookPath, single = false, attached = false) {
   if (!bookPath) return "";
+  if (attached) {
+    return single
+      ? "人物档案：完整原文已随上下文附上（单聊只维护这一份，无需重读）"
+      : "会话工作本：完整原文已随上下文附上（群规与工作要求；个人评价写人物档案）";
+  }
   return single
     ? `人物档案：${bookPath}（单聊只维护这一份）`
     : `会话工作本：${bookPath}（群规与工作要求；个人评价写人物档案）`;
@@ -196,14 +201,17 @@ function legacyLine(legacyPath, legacyHistory = "") {
  * 插件只给路径与 ID，不读正文、不建文件、不解析画像；空 ID / 空路径跳过，
  * 全员都没有时返回空数组（people 为空不输出块）。单聊只给一份档案，不走这个块。
  */
-function personLines(people) {
+function personLines(people, injected = []) {
+  const attached = injected instanceof Set ? injected : new Set(Array.isArray(injected) ? injected : []);
   const rows = [];
   for (const p of (Array.isArray(people) ? people : [])) {
     const id = oneLine(p?.id);
     const file = String(p?.path || "").trim();
     if (!id || !file) continue;
     const name = sanitizeUntrusted(oneLine(p?.name) || id.slice(0, 8));
-    rows.push(`- ${name} · ${id} → ${file}`);
+    rows.push(attached.has(id)
+      ? `- ${name} · ${id}（人物档案完整原文已随上下文附上，无需重读）`
+      : `- ${name} · ${id} → ${file}`);
   }
   return rows.length ? ["人物档案：", ...rows] : [];
 }
@@ -288,6 +296,8 @@ const RUNTIME_LINE =
   "运行形态：DSH 插件壳（插件负责监听 / 唤醒）。";
 
 const OPEN_NOTE = "开场轮：读上下文与记忆，按下面的默认值判断。";
+const OPEN_NOTE_ATTACHED =
+  "开场轮：已附的完整原文直接看上下文，缺失的再按下文路径读，按下面的默认值判断。";
 const START_OPEN_NOTE =
   "启动只是开关：别回它，也别 @ 本人（会再唤醒）；需要回的按 skill 处理。";
 
@@ -427,7 +437,7 @@ export function buildWakePrompt(platform, chatName, chatId, messages, {
   wakeMode = "mention", resetMin = 0, kind = "group", single = false,
   sendMode = "draft", legacyPath = "", legacyHistory = "", announced = null,
   selfId = "", selfName = "", rightsCustom = false, silentCount = 0,
-  progressCard = false, gap = false, steer = false,
+  progressCard = false, gap = false, steer = false, bookInjected = false, injectedPeople = [],
 } = {}) {
   const label = PLAT_LABEL[platform] || platform;
   const safeName = sanitizeUntrusted(chatName || chatId);
@@ -436,7 +446,7 @@ export function buildWakePrompt(platform, chatName, chatId, messages, {
     .slice()
     .sort((a, b) => (a.ts_epoch - b.ts_epoch))
     .map((m) => formatMsgLine(m, mediaFor(mediaMap, m.msg_id), platform, dupNames, selfId));
-  const peopleBlock = personLines(people);
+  const peopleBlock = personLines(people, injectedPeople);
   const legacy = legacyLine(legacyPath, legacyHistory);
   const declared = !!(announced && (announced.send_mode || announced.wake_mode ||
     announced.cmd || announced.hard || announced.rights != null || announced.progress_card != null));
@@ -460,7 +470,7 @@ export function buildWakePrompt(platform, chatName, chatId, messages, {
   if (!firstTurn) {
     // 压缩 / 重启后会话里可能已经没有规则与路径：补一次运行形态与记忆文件，
     // 否则「只改载荷给出的文件」会变成没有路径可改。正常续轮不带。
-    const refill = fresh ? [RUNTIME_LINE, memoryLine(bookPath, single)] : [];
+    const refill = fresh ? [RUNTIME_LINE, memoryLine(bookPath, single, bookInjected)] : [];
     return [...(steer ? [STEER_LINE] : []), ...refill, ...lines, legacy, ...peopleBlock,
       ...facts, ...deltas, ...hard]
       .filter(Boolean).join("\n");
@@ -476,7 +486,7 @@ export function buildWakePrompt(platform, chatName, chatId, messages, {
     ...(resetMin > 0
       ? [`会话：上一段闲置约 ${resetMin} 分钟（期间保温一次），已重开；更早上下文按 skill 在线拉。`]
       : []),
-    memoryLine(bookPath, single),
+    memoryLine(bookPath, single, bookInjected),
     ...peopleBlock,
     legacy,
     ...lines,
@@ -497,6 +507,7 @@ export function buildOpenPrompt(platform, chatName, chatId, messages, {
   bookPath = "", people = [], wakeMode = "mention", resetMin = 0, kind = "group",
   single = false, sendMode = "draft", legacyPath = "", legacyHistory = "", dutyContext = null,
   selfId = "", selfName = "", rightsCustom = false, probeError = "",
+  bookInjected = false, injectedPeople = [],
 } = {}) {
   const label = PLAT_LABEL[platform] || platform;
   const safeName = sanitizeUntrusted(chatName || chatId);
@@ -519,9 +530,9 @@ export function buildOpenPrompt(platform, chatName, chatId, messages, {
   if (resetMin > 0) {
     parts.push(`会话：上一段闲置约 ${resetMin} 分钟（期间保温一次），已重开；更早上下文按 skill 在线拉。`);
   }
-  const memory = memoryLine(bookPath, single);
+  const memory = memoryLine(bookPath, single, bookInjected);
   if (memory) parts.push(memory);
-  const peopleBlock = personLines(people);
+  const peopleBlock = personLines(people, injectedPeople);
   if (peopleBlock.length) parts.push(...peopleBlock);
   const legacy = legacyLine(legacyPath, legacyHistory);
   if (legacy) parts.push(legacy);
@@ -541,12 +552,16 @@ export function buildOpenPrompt(platform, chatName, chatId, messages, {
   // 什么都没读到时，说「本批 0 条点你名」同样是未经验证的断言。
   const fact = (probeError && !lines.length) ? "" : mentionFactLine(messages, kind);
   if (fact) parts.push(fact);
+  const hasAttached = bookInjected || (injectedPeople instanceof Set
+    ? injectedPeople.size > 0 : Array.isArray(injectedPeople) && injectedPeople.length > 0);
   if (dutyContext && dutyContext.action) {
     parts.push(`值守分诊：${sanitizeUntrusted(dutyContext.action)}（插件自动发现后转入，不是被新消息叫醒）。`);
     if (dutyContext.reason) parts.push("判断理由：" + sanitizeUntrusted(dutyContext.reason));
-    parts.push("先读上下文与记忆，再决定要不要说话。");
+    parts.push(hasAttached
+      ? "已附的完整原文直接看上下文；缺失的再按下文路径读，再决定要不要说话。"
+      : "先读上下文与记忆，再决定要不要说话。");
   } else {
-    parts.push(viaCommand ? START_OPEN_NOTE : OPEN_NOTE);
+    parts.push(viaCommand ? START_OPEN_NOTE : (hasAttached ? OPEN_NOTE_ATTACHED : OPEN_NOTE));
   }
   parts.push(...deltaBlock({
     announced: null, fresh: true, kind, sendMode, wakeMode, rightsCustom,
@@ -669,6 +684,7 @@ export function buildDeskPrompt(chat, {
 export function buildWarmPrompt(platform, chatName, chatId, {
   bookPath = "", people = [], idleMin = 0, single = false,
   legacyPath = "", legacyHistory = "", closeAfterDays = 0,
+  bookInjected = false, injectedPeople = [],
 } = {}) {
   const label = PLAT_LABEL[platform] || platform;
   const safeName = sanitizeUntrusted(chatName || chatId);
@@ -676,8 +692,8 @@ export function buildWarmPrompt(platform, chatName, chatId, {
   parts.push(`保温轮 · ${label} · ${safeName}` +
     (idleMin > 0 ? ` · 已闲置约 ${idleMin} 分钟` : ""));
   parts.push(`chat_id：${chatId}`);
-  const peopleBlock = personLines(people);
-  const memory = memoryLine(bookPath, single);
+  const peopleBlock = personLines(people, injectedPeople);
+  const memory = memoryLine(bookPath, single, bookInjected);
   if (memory) parts.push(memory);
   if (peopleBlock.length) parts.push(...peopleBlock);
   const legacy = legacyLine(legacyPath, legacyHistory);

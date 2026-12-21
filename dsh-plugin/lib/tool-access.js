@@ -12,6 +12,7 @@ export const PLUGIN_TOOL_NAMES = Object.freeze([
   "session_send",
   "workspace_list",
   "workspace_open",
+  "im_memory",
 ]);
 
 // 关掉开关后仍然保留的工具：跨区任务会话要用它把结论回报给发起会话。

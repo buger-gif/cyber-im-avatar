@@ -5,6 +5,11 @@
 
 ## 更新时间
 
+2026-12-21 — 自动注入与受限记忆工具（0095，未发版）：每轮载荷前只读当前完整持久原文并经
+`agent.inject` 排队（群本先 + 相关人物≤5；单聊只对方，无可靠 ID 回退工作本），24 KiB 首份
+装不下即停；只认 post-commit / projection，成功压缩后重读补缺。新增 `im_memory` 无路径、
+仅当前唯一绑定、精确版本整份读写、保护发言权，不需 `dsh.full_access`。631 + 205 绿，full
+gate 通过；真机挂账见下。旧宿主缺 `inject` / `deriveMessages` 时走旧载荷。
 2026-12-16 — 1.2.1 发布（0092 + 0093 + 0094）：索引迟到不再漏投 @、停机追平、面板鉴权认 peer，
 `README.md` 与面板补「叫醒要多久」。611 绿，publish run 49712722741 成功，npm latest 1.2.1，
 tag `v1.2.1`，市场索引已指向。真机挂账：桌面端热挂看 401 横幅；隔离实例停 20 分钟再恢复。
@@ -49,6 +54,7 @@ npm latest 1.1.0、tag `v1.1.0`、市场索引已指向；真机项挂账。
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-21 | 自动注入与受限记忆工具（0095，未发版）：群工作本先 + 相关人物≤5 / 单聊对方或兜底本；只运输完整原文、24 KiB、只认 post-commit 与真实 projection、成功压缩补缺；新增 `im_memory` 精确版本整份读写，绑定会话授权、保护发言权、不用 `full_access`；631 + 205 绿，full gate 通过 | `dsh-plugin/lib/{memory-context,memory-tool,prompt,state,turns,tool-access,index}.js`、`dsh-plugin/tests/{memory-context,memory-tool,turns}.test.mjs`、`docs/specs/archive/0095-自动注入与受限记忆工具.md`、`docs/specs/contracts/{02-storage,03-config}.md`、`docs/architecture/{01-shape,02-data,03-runtime}.md`、`SKILL.md`、`references/{memory,troubleshooting}.md`、`README.md`、`dsh-plugin/README.md`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`CHANGELOG.md` |
 | 2026-12-16 | 1.2.1 发布（0092 + 0093 + 0094）：0093 重读窗 120s→900s、触发窗 600s→1800s、`seen` 50→200；0094 追平窗 15min→2h、`page-limit` 4→12、过期行保留正文并记 `missed_at`；0092 面板鉴权认 WebServer 裁决的 peer，401 改 400ms 重试 + tick 自愈；README 与面板补「叫醒要多久」；611 tests 全绿，publish run 49712722741 成功，npm latest 1.2.1，tag `v1.2.1`，市场索引指向 | `dsh-plugin/lib/{poller,state,panel-auth,index}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/{client.template,client}.js`、`dsh-plugin/tests/{stream,state,panel-auth}.test.mjs`、`README.md`、`dsh-plugin/README.md`、`docs/specs/archive/009{2,3,4}-*.md`、`docs/specs/contracts/02-storage.md`、`docs/architecture/02-data.md`、`CHANGELOG.md`、`dsh-plugin/market/index.json` |
 | 2026-12-16 | 搜索索引迟到不再漏 @（0093，未发版）：实测飞书搜索索引延迟 30s–7min，快车道 120s 重读窗把迟到命中永久甩出窗口、`last_epoch` 水位再挡一次、对账 10min 与触发窗 600s 等长又让 `expireOutOfWindow()` 在投递前清空。改重读窗 900s / 触发窗 1800s / 水位只挡见过或超窗 / `seen` 200，610 绿 | `dsh-plugin/lib/poller.js`、`dsh-plugin/lib/state.js`、`dsh-plugin/tests/stream.test.mjs`、`docs/specs/archive/0093-快车道索引延迟漏命中.md`、`docs/specs/contracts/02-storage.md`、`docs/architecture/02-data.md`、`docs/decisions/implemented/0021-账号级消息流.md`、`CHANGELOG.md` |
 | 2026-12-15 | 面板鉴权认 peer（0092，未发版）：热拔插插件后不再出现「面板会话失效」横幅。根因是插件自调 `connection.admit` 在 Cordis 下抛 `cannot get property "connection.authentication" without inject`，兜底恒失败、只剩桌面壳冻结的旧 token；改为认 `webServer` 裁决的 peer（handler 第三参数），老宿主仍走 token / `requestRejection`。面板 401 取消自动 reload，改 400ms 重试一次 + 错误条跟 tick 自愈。隔离实例 0.3.0-rc.2：带 cookie 无 token → 200 + `auth-dsh`；无 cookie → 纯文本 401；`node --test` 全绿 | `dsh-plugin/lib/{panel-auth,index}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/{client.template,client}.js`、`dsh-plugin/tests/panel-auth.test.mjs`、`docs/specs/archive/0092-面板鉴权认WebServer裁决的peer.md`、`CHANGELOG.md` |
@@ -96,6 +102,10 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 
 ## 挂账（按优先级）
 
+21. **0095 真机（中优先）**：真实宿主上看 `agent.inject` 的专用快照只在 post-commit
+    `user/message` / projection 后抑制路径，排队 / 取消 / 识别失败不假确认；成功压缩后同一
+    step 前补回缺失原文、失败压缩不清；在 UTF-8 中文群本与单聊上确认 24 KiB 停点；用面板
+    与文件工具核对写入仍 0600 / 目录 0700、`rights_protected` 不写、越权不泄原文。
 20. **0090 真机（中优先）**：重启 DSH 宿主，确认插件照常加载、没有 `incompatible-version`
     （当前宿主 `0.3.0-rc.1` 在区间内）；市场详情页显示的兼容范围与 `package.json` 一致。0.4 宿主
     上的拒绝无法真机验，靠 semver 单测覆盖（含 `0.4.0-rc.1` 必须被拒）。
@@ -143,7 +153,7 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 ## 下一步
 
 1. 等 awesome-dsh-plugin 描述更新 PR #18426 合并；评审要求改就推同一分支，不重开 PR。
-2. 验 0072 / 0073 / 0074 / 0075 / 0078 / 0081 / 0082 / 0083 / 0085 / 0086 / 0087 / 0088 / 0089 / 0090 真机项，验完回填「挂账」。
+2. 验 0072 / 0073 / 0074 / 0075 / 0078 / 0081 / 0082 / 0083 / 0085 / 0086 / 0087 / 0088 / 0089 / 0090 / 0095 真机项，验完回填「挂账」。
 3. 等真实客户消息 / 媒体命中；只观察，不主动给真实客户或会话外的人发消息。
 4. 用户确认后清理历史待回；钉钉补真人闭环；补 0.5.0 屏蔽 UI 端到端截图。
 5. S3 机制（本地 skill 源优先 bundled、doctor 不校验 hash）待小提交，旧 `dist/` 打包前重建。

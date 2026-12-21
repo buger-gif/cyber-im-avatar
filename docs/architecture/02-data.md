@@ -61,11 +61,14 @@ Markdown，都不在 `state.json` 里。**群两层，单聊一份**：
   原样保留、不 lower、不用显示名；为空（系统消息）不建档案。单聊优先取最近一条非本人
   消息的发送者，无消息时按平台形态用 `chat_id` 兜底；钉钉推不出就退回会话工作本。
   文件名沿用 `safePart`（trim → 非法连续段替 `_` → 去首尾 `._-` → 前 80 字符）。
-- **谁写**：DSH 壳内 agent 用首轮唤醒载荷给的记忆文件路径自己读、自己改；插件不注入正文、
-  不解析回复、不代写。面板走 `/api/persons` 与 `/api/targets/profile` 读写同一批文件，
-  写人物档案带 `base_mtime`（不一致回 `stale`，不覆盖 agent 刚写的内容）。
-  `dsh.full_access=true` 时插件把会话切到 `danger-full-access`，否则 `workspace-write`
-  会拒绝写工作区外的画像目录。
+- **谁读谁写**：`memory-context.js` 每轮只读当前会话的完整持久原文，经专用快照自动附给
+  agent（顺序、预算与确认边界见
+  `docs/architecture/03-runtime.md §唤醒：同一个 agent，不再起子进程`）；不总结、不筛选、
+  不截断。agent 优先用 `im_memory` 按当前绑定与精确版本整份写回（无路径参数，发言权节受
+  保护）；工具不可用 / 旧宿主 / `.history.md` 归档和旧画像迁移仍按载荷路径走文件工具。
+  面板走 `/api/persons` 与 `/api/targets/profile` 读写同一批文件，写人物档案带
+  `base_mtime`（不一致回 `stale`，不覆盖 agent 刚写的内容）。`dsh.full_access=true` 会切到
+  `danger-full-access`，但只兼容旧文件编辑，正常记忆维护不再需要它。
 - **上限与整理**：每份软 8KB / 硬 12KB（超限拒写、不截断），目录 700、文件 600、
   临时文件 + rename；`历史结论` >20 条或日期流水 >8 条时必须整理，缩小时旧全文归档到
   `<文件>.history.md`。

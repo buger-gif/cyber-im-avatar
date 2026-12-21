@@ -123,6 +123,52 @@ export const DEFAULT_CONFIG = {
 /** 退役配置键：旧 panel.json 里有，也不许混进运行配置。 */
 export const RETIRED_KEYS = ["llm", "reply", "reply_guard", "ui", "seed_targets"];
 
+const MEMORY_LEDGER_MAX = 64;
+const MEMORY_LEDGER_HEX = /^[0-9a-f]{64}$/;
+const UNSAFE_OBJ_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function cleanHashMap(input, max = 256) {
+  const out = {};
+  if (!input || typeof input !== "object" || Array.isArray(input)) return out;
+  for (const [key, value] of Object.entries(input)) {
+    if (Object.keys(out).length >= max) break;
+    if (!key || key.length > 512 || UNSAFE_OBJ_KEYS.has(key)) continue;
+    if (!MEMORY_LEDGER_HEX.test(String(value || ""))) continue;
+    out[key] = String(value);
+  }
+  return out;
+}
+
+/** 只保留白名单形状与非正文元数据；坏条目丢，不让旧/脏状态带进任意字段。 */
+export function normalizeMemoryInjection(input) {
+  const out = {};
+  if (!input || typeof input !== "object" || Array.isArray(input)) return out;
+  const rows = Object.entries(input).filter(([sid, rec]) => sid && sid.length <= 512
+    && !UNSAFE_OBJ_KEYS.has(sid) && rec && typeof rec === "object" && !Array.isArray(rec)
+    && rec.v === 1 && typeof rec.chat === "string" && rec.chat);
+  for (const [sid, rec] of rows.slice(-MEMORY_LEDGER_MAX)) {
+    const keys = [];
+    for (const key of (Array.isArray(rec.keys) ? rec.keys : [])) {
+      if (typeof key !== "string" || !key || key.length > 512 || keys.includes(key)) continue;
+      if (keys.length >= 64) break;
+      keys.push(key);
+    }
+    const people = [];
+    for (const id of (Array.isArray(rec.people) ? rec.people : [])) {
+      if (typeof id !== "string" || !id || id.length > 512 || people.includes(id)) continue;
+      if (people.length >= 50) break;
+      people.push(id);
+    }
+    out[sid] = {
+      v: 1, chat: rec.chat, keys,
+      delivered: cleanHashMap(rec.delivered),
+      written: cleanHashMap(rec.written),
+      people,
+    };
+  }
+  return out;
+}
+
 export function defaultState() {
   return {
     version: STATE_VERSION,
@@ -143,6 +189,8 @@ export function defaultState() {
       baselines: {},
     },
     chats: {},
+    // 只记哪些会话的哪些记忆资源已确认/刚写入（哈希与相关人 ID），不存档案正文。
+    memory_injection: {},
   };
 }
 
@@ -616,6 +664,7 @@ export class State {
         const c = this.normalizeChat(chat, chat && chat.watching ? fallbackSendMode : "");
         if (c) base.chats[key] = c;
       }
+      base.memory_injection = normalizeMemoryInjection(raw.memory_injection);
       base.version = STATE_VERSION;
       // version 1 的私聊 wake_mode 只是「群策略」的默认值（当年私聊恒记 dm，没人读它）。
       // 迁到 2 时按当时的真实行为落成 all，否则存量私聊会静默变成只认 @。

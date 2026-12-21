@@ -22,6 +22,7 @@ import { requestAuthorized } from "./panel-auth.js";
 import { registerSessionLink, setSessionLinkController } from "./session-link.js";
 import { watchTaskReports } from "./workspace-report.js";
 import { createToolAccess } from "./tool-access.js";
+import { registerMemoryTool } from "./memory-tool.js";
 import { registerWorkspaceTools } from "./workspace-tool.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -244,7 +245,7 @@ async function bootOnce() {
 
 /**
  * 工具注入开关（spec 0088）：dsh.tools_non_duty=false 时，非值守会话的 agent
- * 在创建时被加 scope restrict，看不到 4 个受限工具（`session_send` 始终保留）；值守会话不受影响。
+ * 在创建时被加 scope restrict，看不到 5 个受限工具（`session_send` 始终保留）；值守会话不受影响。
  * 旧 DSH 没有 tools 服务时整个功能不装配，工具本来也不存在。
  */
 function installToolAccess() {
@@ -477,6 +478,8 @@ function mount(ctx) {
       try {
         toolCtx.effect(() => toolCtx.tools.register(WATCH_TOOL));
         toolCtx.effect(() => registerSessionLink(toolCtx.tools));
+        // 记忆读写（spec 0095）：只认当前会话已绑定的值守资源，路径不交给模型拼。
+        toolCtx.effect(() => registerMemoryTool(toolCtx.tools, () => boot()));
         // 跨工作区任务会话（spec 0083）：工具执行时才 boot，入口模块仍然只做注册。
         toolCtx.effect(() => registerWorkspaceTools(toolCtx.tools, () => boot()));
         // 任务会话回报兜底（spec 0085）：订阅 session/event，任务会话没回报就补提醒。

@@ -3898,13 +3898,13 @@ window.__ModuleLoader__.load({
             style: "color:" + ((cfg.dsh || {}).tools_non_duty === false ? "var(--fg3)" : "var(--ok)"),
             text: (cfg.dsh || {}).tools_non_duty === false ? "仅值守会话" : "所有会话" })),
         h("div", { class: "ims-rowline" },
-          h("span", { class: "ims-hint", text: "默认所有 DSH 会话都能看到 im_watch / session_* / workspace_*；关掉后 im_watch / session_list / workspace_list / workspace_open 只给值守会话；session_send 始终保留，任务会话靠它回报。" }),
+          h("span", { class: "ims-hint", text: "默认所有 DSH 会话都能看到 im_watch / im_memory / session_* / workspace_*；关掉后 im_watch / im_memory / session_list / workspace_list / workspace_open 只给值守会话；session_send 始终保留，任务会话靠它回报。" }),
           h("span", { class: "ims-grow" }),
           h("button", {
             class: "ims-btn", type: "button",
             onclick: function () {
               var next = ((S.cfg || {}).dsh || {}).tools_non_duty === false;
-              if (!next && !window.confirm("关闭后，非值守会话与子 agent 将看不到 im_watch / session_list / workspace_list / workspace_open（session_send 仍保留，供任务会话回报）；值守会话不受影响。继续？")) return;
+              if (!next && !window.confirm("关闭后，非值守会话与子 agent 将看不到 im_watch / im_memory / session_list / workspace_list / workspace_open（session_send 仍保留，供任务会话回报）；值守会话不受影响。继续？")) return;
               api("/api/config", { body: { dsh: { tools_non_duty: next } } }).then(function (c) {
                 S.cfg = c;
                 say(next ? "所有 DSH 会话恢复工具注入" : "工具已限制到值守会话");

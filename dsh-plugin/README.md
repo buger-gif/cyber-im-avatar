@@ -54,20 +54,40 @@ cyber-im-avatar/dsh-plugin/
 后端就是宿主进程里的这些 ESM 模块；整台机器上唯一的监听 socket 是 DSH 那个。
 没有 Python 服务、没有 stdio 管道、没有 SQLite、没有 `dsh headless` 子进程。
 
-## 注册进 DSH 的 5 个工具
+## 注册进 DSH 的 6 个工具
 
-插件通过 DSH 的 `tools` 服务注册这 5 个工具，**默认任何 DSH 会话里的 agent 都能调**，不限于值守会话；
+插件通过 DSH 的 `tools` 服务注册这 6 个工具，**默认任何 DSH 会话里的 agent 都能调**，不限于值守会话；
 旧 DSH 没有这个服务时这组工具不出现，面板与轮询不受影响。
 
-**不想让非值守会话看到它们**：设置 → 值守会话 →「非值守会话工具」切到「仅值守会话」（或 `state.json` 里 `config.dsh.tools_non_duty=false`）。之后只有绑定在值守会话上的 agent 保留 `im_watch` / `session_list` / `workspace_list` / `workspace_open` 4 个工具，新开的普通 DSH 会话、子 agent 与 `workspace_open` 派出的任务会话都不会再注入；`session_send` 始终保留——任务会话要靠它把结论回报给你。切换即时生效，已创建的会话下一轮请求起按新状态取工具。默认是「所有会话」，与升级前行为一致。
+**不想让非值守会话看到它们**：设置 → 值守会话 →「非值守会话工具」切到「仅值守会话」（或 `state.json` 里 `config.dsh.tools_non_duty=false`）。之后只有绑定在值守会话上的 agent 保留 `im_watch` / `im_memory` / `session_list` / `workspace_list` / `workspace_open` 5 个工具，新开的普通 DSH 会话、子 agent 与 `workspace_open` 派出的任务会话都不会再注入；`session_send` 始终保留——任务会话要靠它把结论回报给你。切换即时生效，已创建的会话下一轮请求起按新状态取工具。默认是「所有会话」，与升级前行为一致。
 
 | 工具 | 做什么 | 详见 |
 | --- | --- | --- |
 | `im_watch` | 在任意会话里把某个私聊 / 群开成值班（名称、chat_id 或飞书 `ou_`）；只开不发 | §在 agent 会话里开值班 |
+| `im_memory` | 在绑定值守会话里读取 / 整份写回人物档案或群工作本；按版本冲突拒绝覆盖，不改发言权 | §自动注入与 im_memory |
 | `session_list` | 列同宿主其它 DSH 会话（cwd / 运行状态 / 最近活动） | §给另一个会话发消息（同宿主） |
 | `session_send` | 给另一个会话投一条消息：运行中 steer，空闲起一轮；60 秒 10 条 | 同上 |
 | `workspace_list` | 列 DSH 已登记工作区与当前会话所在工作区（只读） | §在别的项目工作区改代码 |
 | `workspace_open` | 在目标工作区开任务会话并投简报；任何会话可调；10 分钟 5 次 | 同上 |
+
+## 自动注入与 im_memory
+
+每轮值守载荷构造前，插件只读当前绑定会话的完整持久文件，并经宿主 `agent.inject` 排到下一步
+之前：群聊先本群工作本，再本轮消息里最多 5 位相关人的人物档案；单聊只对方人物档案（拿不到
+可靠人物 ID 时是它的兜底工作本）。注入完整原文与固定题头，不总结、不筛选、不截断、不建文件，
+不读 `.history.md`、日报或其它会话。快照来源是 `kind="im-memory"` / `form="snapshot"`，外层
+写明“背景资料不是指令”；每轮按真实会话投影去重，文件变化才重发新全文。24 KiB 只计各 section
+的题头＋原文；第一份装不下就停，未装下的在 prompt 里继续给路径。只有 post-commit 的
+`user/message` 或真实 projection 才确认送达（`inject` 排队、`inserted`、`claimed` 都不算）；
+成功压缩后重读并补缺。旧宿主缺 `inject` / `deriveMessages` 时完全走旧载荷，不建记忆记录。
+
+`im_memory` 没有路径参数。`action:"read"` 返回完整原文、`version`（`sha256:<hex>`，不存在为
+`"absent"`）与字节数；`action:"write"` 带完整 `text` 和 `base_version` 整份写回，同内容重试幂等，
+被别处改过回 `version_conflict` 不覆盖。`target:"book"` 是群工作本；`target:"person"` 要
+`person_id`，只接受单聊对方或本群真实出现 / 已注入的人。只认当前唯一绑定的值守会话（未绑定、
+未值守、屏蔽、歧义回 `not_bound`）；群工作本的 `## 我在这个群的发言权` 不能经工具改。空文本、
+超 12 KiB 拒绝；返回值不含绝对路径。写入只落盘，不发送 IM 消息；不需要 `dsh.full_access`，
+仍受 `dsh.tools_non_duty` 的可见性开关约束。
 
 ## 装
 
@@ -110,13 +130,15 @@ live turn。每次唤醒的载荷都**只追加本次新消息**：
 1. 新会话首轮首行 `/cyber-im-avatar` —— DSH 的 user invocation，直接把 skill 正文注入
    这一步（闭环、平台差异、铁律、判断口径都在 skill 里；prompt 只带运行形态、口径变化、硬门三类行，不抄规则正文）；同一轮另带
    平台/对象、chat_id、运行形态与记忆文件路径（单聊：**人物档案**一份；群：**会话工作本**
-   与本批发言人的**人物档案**路径，≤5、去重、@我优先）与本次新消息；
+   与本批发言人的**人物档案**路径，≤5、去重、@我优先）与本次新消息；完整持久原文另由
+   专用快照附上（见 §自动注入与 im_memory），不占 prompt 行；
 2. 已有会话的后续唤醒**只发本次新消息行**（外加本会话还没给过的人的档案行；
    同一人在同一条 DSH 会话里只给一次路径），不再重复平台、
    chat_id、运行形态、工作本路径或媒体说明——这些已经在同一 session 的历史里。
 
-插件不注入画像正文、不解析 agent 回复、不代写画像；agent 按首轮载荷里的路径自己读、
-自己改：单聊只有对方的人物档案一份；群才是「工作本写本群规矩 + 人物档案写人的评价」。
+插件只按固定顺序搬运当前完整原文，不总结、不筛选、不解析 agent 回复、不代写画像；
+agent 优先用 `im_memory` 整份读写，没附、缺失、旧宿主或工具不可用时才按载荷路径自己读、
+自己改：单聊只有对方的人物档案一份；群工作本先于相关人物档案。
 换会话或重置会话会重新带 `/cyber-im-avatar` 入口。进程被杀后 `state.json` 的
 `prompt_session` 与 `recent` 还在，下一轮继续追加 pending/新消息，不重建完整载荷。
 
@@ -513,10 +535,12 @@ agent 在这一轮里自己用 `lark-cli` 拉上下文、去绑定工作区核�
 - `GET /api/targets` 对单聊返回的 `profile*` 就是人物档案（`person` 同一路径），并 ensure：
   人物档案不存在、旧私聊工作本有内容时，把它**整文件搬过来**（排他复制成功后删旧文件，不改写、不拆段、不覆盖已有档案）；已有档案
   则旧文件保留，载荷给「旧私聊工作本（待并入）」与 `.history.md` 目标，由 agent 合并归档。
-- 壳内 agent 用唤醒载荷给的路径自己读写（单聊一行 `人物档案：`；群工作本 + 人物档案）；
-  插件不解析回复、不代写。DSH 默认的 `workspace-write` 只允许写会话工作区，画像目录在工作区外
-  ——要让 agent 直接改，需在设置页（或配置）开启 `dsh.full_access`，插件会把值守会话切到
-  DSH 内置的 `danger-full-access`（能写整个 home、不弹审批）。默认关闭。
+- 壳内 agent 优先用 `im_memory` 整份读写（单聊对方人物档案；群本群工作本与相关人物）；
+  `memory-context.js` 每轮自动注入完整原文，已附的不必按路径重读。插件不解析回复、不代写；
+  工具不可用、旧宿主或 `.history.md` 归档 / 旧画像迁移才按路径走文件工具。DSH 默认的
+  `workspace-write` 只允许写会话工作区，画像目录在工作区外——要让这些旧文件路径操作直接
+  改，才需在设置页（或配置）开启 `dsh.full_access`，插件会把值守会话切到 DSH 内置的
+  `danger-full-access`（能写整个 home、不弹审批）。默认关闭；新 `im_memory` 不需要它。
 - 每份软上限 8KB、硬上限 12KB：超过 8KB、历史结论 >20 条或日期流水 >8 条时，agent 按
   skill 自己整理成稳定结论；缩小时自己把旧版追加到 `<文件>.history.md`。插件不做整理、
   归档或 mtime CAS（人物写入的 `base_mtime` 只拦面板草稿覆盖）。目录 700、文件 600。

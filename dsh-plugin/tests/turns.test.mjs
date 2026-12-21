@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +9,7 @@ import { State } from "../lib/state.js";
 import { Profiles } from "../lib/profiles.js";
 import { Turns, buildDeskPrompt, buildOpenPrompt, buildWakePrompt, buildWarmPrompt, sanitizeUntrusted, silentNoMention, turnWatchdog } from "../lib/turns.js";
 import { TurnLog } from "../lib/turn-log.js";
+import { resourceKey } from "../lib/memory-context.js";
 
 function recent(n = 2) {
   const out = [];
@@ -350,6 +352,7 @@ class FakeHost {
       session: {
         id: "session-1", header: { cwd: "" },
         requestHeader: () => ({ config: { provider: "test", model: "test-model" } }),
+        deriveMessages: () => [],
       },
       inbox: { nextTurn: [], nextStep: [], removed: [] },
       cancel: (cause, options) => {
@@ -2483,4 +2486,126 @@ test("缺口只按本会话提一次，底不取值守台时间（spec 0068）",
   assert.equal(turns.showGap(chat), false, "上一轮已经晚于缺口，不该复读");
   chat.last_turn = { at: 4500, ok: true, reason: "" };
   assert.equal(turns.showGap(chat), true, "缺口晚于本会话上一轮，提示一次");
+});
+
+test("attached memory markers replace only confirmed paths and keep names/IDs", () => {
+  const people = [
+    { id: "ou_demo_zhang", name: "张三", path: "/tmp/people/ou_demo_zhang.md" },
+    { id: "ou_demo_li", name: "李四", path: "/tmp/people/ou_demo_li.md" },
+  ];
+  const shared = {
+    bookPath: "/tmp/book.md", people, firstTurn: true,
+    bookInjected: true, injectedPeople: ["ou_demo_zhang"],
+  };
+  for (const prompt of [
+    buildWakePrompt("feishu", "示例群", "oc_grp", recent(1), shared),
+    buildOpenPrompt("feishu", "示例群", "oc_grp", recent(1), shared),
+    buildWarmPrompt("feishu", "示例群", "oc_grp", {
+      bookPath: "/tmp/book.md", people, bookInjected: true, injectedPeople: ["ou_demo_zhang"],
+    }),
+  ]) {
+    assert.match(prompt, /会话工作本：完整原文已随上下文附上/);
+    assert.doesNotMatch(prompt, /\/tmp\/book\.md/);
+    assert.match(prompt, /- 张三 · ou_demo_zhang（人物档案完整原文已随上下文附上，无需重读）/);
+    assert.doesNotMatch(prompt, /\/tmp\/people\/ou_demo_zhang\.md/);
+    assert.match(prompt, /- 李四 · ou_demo_li → \/tmp\/people\/ou_demo_li\.md/);
+  }
+  const dm = buildWakePrompt("feishu", "示例对象 A", "oc_dm", recent(1), {
+    bookPath: "/tmp/people/ou_other.md", single: true, kind: "p2p", firstTurn: true,
+    bookInjected: true,
+  });
+  assert.match(dm, /人物档案：完整原文已随上下文附上（单聊只维护这一份，无需重读）/);
+  assert.doesNotMatch(dm, /\/tmp\/people\/ou_other\.md/);
+  // 没确认的永远保留旧路径，不用“刚排队”冒充已附上。
+  const queuedOnly = buildWakePrompt("feishu", "示例群", "oc_grp", recent(1), {
+    bookPath: "/tmp/book.md", people: [people[0]], firstTurn: true,
+  });
+  assert.match(queuedOnly, /会话工作本：\/tmp\/book\.md/);
+  assert.match(queuedOnly, /- 张三 · ou_demo_zhang → \/tmp\/people\/ou_demo_zhang\.md/);
+});
+
+test("payload injects complete memory before followup; only committed projection removes paths", async () => {
+  const { chat, profiles, host, turns } = setup({ kind: "group" });
+  chat.dsh_session = "session-1";
+  const bookPath = profiles.pathFor("feishu", "oc_abc", chat.name);
+  const personPath = profiles.personPathFor("feishu", "ou_other");
+  const bookText = "# 示例群工作本\n\n完整群规原文";
+  const personText = "# 客户\n\n完整人物档案原文";
+  fs.mkdirSync(path.dirname(bookPath), { recursive: true });
+  fs.mkdirSync(path.dirname(personPath), { recursive: true });
+  fs.writeFileSync(bookPath, bookText);
+  fs.writeFileSync(personPath, personText);
+  const injected = [];
+  host.agent.inject = (message) => injected.push(message);
+  const batch = chat.recent.filter((m) => m.msg_id === "base");
+
+  const first = await turns.payload(chat, host.agent, batch);
+  assert.equal(injected.length, 1);
+  assert.equal(injected[0].role, "user");
+  assert.equal(injected[0].source.kind, "im-memory");
+  assert.ok(injected[0].content[0].text.includes(bookText));
+  assert.ok(injected[0].content[0].text.includes(personText));
+  assert.ok(first.message.content[0].text.includes(bookPath), "刚排队未提交仍留路径");
+  assert.match(first.message.content[0].text, /ou_other → /);
+  assert.deepEqual(turns.state.data.memory_injection["session-1"].delivered, {});
+
+  // 宿主 post-commit 事件把实际 user 消息写入；投影按它读取。
+  host.emit({ type: "user/message", data: injected[0] });
+  assert.equal(
+    turns.state.data.memory_injection["session-1"].delivered[resourceKey("book", "feishu", "oc_abc")],
+    crypto.createHash("sha256").update(injected[0].source.sections[0].text, "utf8").digest("hex"),
+  );
+  host.agent.session.deriveMessages = () => [injected[0]];
+  const second = await turns.payload(chat, host.agent, batch);
+  assert.equal(injected.length, 1, "已提交且在投影里的资源不重复注入");
+  const prompt = second.message.content[0].text;
+  assert.match(prompt, /会话工作本：完整原文已随上下文附上/);
+  assert.doesNotMatch(prompt, new RegExp(bookPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(prompt, /- .* · ou_other（人物档案完整原文已随上下文附上，无需重读）/);
+  assert.doesNotMatch(prompt, new RegExp(personPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+});
+
+test("memory ledger commits only on matching post-commit events and clears only on successful compaction", () => {
+  const { chat, state, host } = setup({ kind: "group" });
+  chat.dsh_session = "session-1";
+  const key = "feishu:oc_abc";
+  const sectionText = "【人物档案 · 张三 · ou_demo】\n# 张三\n\n正文\n";
+  const hash = crypto.createHash("sha256").update(sectionText, "utf8").digest("hex");
+  const ledger = {
+    v: 1, chat: key, keys: ["person:feishu:ou_demo"], delivered: { old: "a".repeat(64) },
+    written: { "book:feishu:oc_abc": "b".repeat(64) }, people: ["ou_demo"],
+  };
+  state.data.memory_injection["session-1"] = ledger;
+  const frame = {
+    id: "m-own", role: "user", content: [{ type: "text", text: sectionText }],
+    source: {
+      kind: "im-memory", origin: "dsh-cyber-im-avatar", form: "snapshot",
+      sections: [{ name: "person:feishu:ou_demo", text: sectionText }],
+    },
+  };
+  host.emit({ type: "agent/inbox/inserted", data: frame });
+  host.emit({ type: "user/message", data: { id: "not-a-message" } });
+  assert.deepEqual(ledger.delivered, { old: "a".repeat(64) });
+  assert.equal(ledger.written["book:feishu:oc_abc"], "b".repeat(64));
+  host.emit({ type: "user/message", data: frame });
+  // 这次提交只覆盖它带的 section；别的资源仍可能留在 projection，下一轮 prepare 再对账。
+  assert.deepEqual(ledger.delivered, {
+    old: "a".repeat(64), "person:feishu:ou_demo": hash,
+  });
+  assert.deepEqual(ledger.written, {
+    "book:feishu:oc_abc": "b".repeat(64),
+  }, "未在本次提交中确认的写入抑制保留");
+
+  host.emit({ type: "compaction/summary", data: { text: "summary" } });
+  assert.deepEqual(ledger.delivered, {
+    old: "a".repeat(64), "person:feishu:ou_demo": hash,
+  });
+  host.emit({ type: "compaction/end", data: { error: "failed" } });
+  assert.deepEqual(ledger.delivered, {
+    old: "a".repeat(64), "person:feishu:ou_demo": hash,
+  });
+  host.emit({ type: "compaction/end", data: {} });
+  assert.deepEqual(ledger.delivered, {});
+  assert.deepEqual(ledger.written, {});
+  assert.deepEqual(ledger.people, ["ou_demo"]);
 });

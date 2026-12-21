@@ -14,6 +14,10 @@ import path from "node:path";
 import { chatKey, RECENT_LIMIT } from "./state.js";
 import { ACK_EMOJI, MEDIA_ADAPTERS, imageMediaType } from "./im.js";
 import { chatPersonId, personRefs } from "./profiles.js";
+import {
+  afterCompactionInjection, boundChatsForSession, clearMemoryDelivery,
+  noteMemoryCommitted, prepareMemoryInjection, resourceKey,
+} from "./memory-context.js";
 import { ProgressCards } from "./progress.js";
 import {
   buildDeskPrompt, buildOpenPrompt, buildWakePrompt, buildWarmPrompt,
@@ -322,8 +326,17 @@ export class Turns {
         const type = event?.type;
         if (type === "compaction/summary") {
           this.noteCompacted(session?.id);
+        } else if (type === "user/message") {
+          try {
+            if (noteMemoryCommitted({
+              state: this.state, sessionId: session?.id, message: event?.data,
+            })) this.state.save?.();
+          } catch (e) {
+            this.logger.warn?.(`[im-standin] memory commit note: ${e?.message || e}`);
+          }
         } else if (type === "compaction/end" && !event?.data?.error) {
           this.noteCompacted(session?.id);
+          this.reinjectMemoryAfterCompaction(session);
         }
       });
     } catch (e) {
@@ -351,6 +364,58 @@ export class Turns {
     for (const key of [...this.seenPeople.keys()]) {
       if (key.endsWith(suffix)) this.seenPeople.delete(key);
     }
+  }
+
+  /**
+   * 压缩成功只是可能删掉投影，不能把内存里“给过”当仍可见（spec 0095）。
+   * 有 live agent 时按 projection 对账并立即排队缺的整份原文；找不到就只撤旧去重记录，
+   * 下一轮载荷再按真实投影补。只看最近一次相关资源 keys，不扫目录、不扩权。
+   */
+  reinjectMemoryAfterCompaction(session) {
+    const sid = String(session?.id || "");
+    if (!sid) return;
+    const bound = boundChatsForSession(this.state, sid);
+    if (bound.length !== 1) return;
+    const { chat } = bound[0];
+    let agent = null;
+    try {
+      const list = this.ctx?.get?.("agents", false)?.list?.() || [];
+      agent = list.find((a) => {
+        const id = String(a?.session?.id || a?.session?.sessionId || a?.id || "");
+        return id === sid;
+      }) || null;
+    } catch { /* 没有 agents 服务：走下一轮回退 */ }
+    try {
+      if (agent && typeof agent.inject === "function"
+        && typeof agent.session?.deriveMessages === "function") {
+        afterCompactionInjection({
+          state: this.state, profiles: this.profiles, chat, agent,
+          selfId: this.selfIdFor(chat.platform),
+        });
+      } else {
+        clearMemoryDelivery({
+          state: this.state, sessionId: sid, chatKey: bound[0].key,
+        });
+      }
+      this.state.save?.();
+    } catch (e) {
+      this.logger.warn?.(`[im-standin] memory after compaction: ${e?.message || e}`);
+    }
+  }
+
+  /** 给 prompt 的“已确认完整原文”标记：只管显示，不把刚排队未提交的算进去。 */
+  promptMemoryFlags(memory, current, present, people) {
+    const platform = current.platform;
+    const bookInjected = !memory?.single && !!present?.has(
+      resourceKey("book", platform, current.chat_id),
+    );
+    const injectedPeople = [];
+    if (current.kind === "group" && people?.length) {
+      for (const p of people) {
+        if (present?.has(resourceKey("person", platform, p.id))) injectedPeople.push(p.id);
+      }
+    }
+    return { bookInjected, injectedPeople };
   }
 
   /**
@@ -841,6 +906,12 @@ export class Turns {
       cap: 5, seen: firstTurn ? null : seen,
     });
     for (const p of people) seen.add(p.id);
+    // 完整原文只走专用注入：已提交且在投影里的那份，下面的路径行才换成“已附上”。
+    const memorySync = prepareMemoryInjection({
+      state: this.state, profiles: this.profiles, chat: current, agent,
+      selfId, messages, cap: 5,
+    });
+    const memoryFlags = this.promptMemoryFlags(memory, current, memorySync.presentKeys, people);
     // 值班单点优先；还没固化（未值守/老数据）时跟随新建默认。
     const sendMode = current.send_mode || this.state.data.config.send_mode_default || "draft";
     const wakeMode = current.wake_mode || (current.kind === "group" ? "mention" : "all");
@@ -861,6 +932,7 @@ export class Turns {
           wakeMode, resetMin, kind: current.kind,
           sendMode, dutyContext, probeError,
           selfId, selfName, rightsCustom,
+          ...memoryFlags,
         })
       : buildWakePrompt(current.platform, current.name, current.chat_id, messages, {
           bookPath: memory.path, single: memory.single, legacyPath, legacyHistory, people,
@@ -871,6 +943,7 @@ export class Turns {
           progressCard,
           silentCount: current.kind === "group" ? silentNoMention(current) : 0,
           gap: this.showGap(current),
+          ...memoryFlags,
         });
     const sent = () => {
       announced.send_mode = sendMode;
@@ -1501,9 +1574,14 @@ export class Turns {
         const idleMin = lastReal ? Math.round((nowSec() - lastReal) / 60) : 0;
         const closeAfterDays = Math.max(0,
           Number(this.state.data.config?.duty?.close_after_days) || 0);
+        const memorySync = prepareMemoryInjection({
+          state: this.state, profiles: this.profiles, chat: current, agent,
+          selfId, messages: current.recent, cap: 5,
+        });
+        const memoryFlags = this.promptMemoryFlags(memory, current, memorySync.presentKeys, people);
         const prompt = buildWarmPrompt(current.platform, current.name, current.chat_id, {
           bookPath: memory.path, single: memory.single, legacyPath, legacyHistory, people, idleMin,
-          closeAfterDays,
+          closeAfterDays, ...memoryFlags,
         });
         const message = await makeUserMessage(prompt);
         // 构造载荷期间可能已有真实消息进来：再确认一次，别把心跳插到真实回复后面。

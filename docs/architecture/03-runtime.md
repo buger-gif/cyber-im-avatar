@@ -32,6 +32,8 @@ poller 判定命中
        ├─ 每次唤醒只追加本次新消息（首轮带入口与记忆文件路径：单聊一份人物档案，
        │  群工作本 + 人物档案；之后只发消息行 / 群里还没给过的人的档案行；发送方式与
        │  关注程度只在首轮 / 开场与切档后的第一轮声明）
+       ├─ prepareMemoryInjection：只读完整持久原文 → agent.inject 专用快照
+       │  （不唤醒；随后 followup / steer 才消费；只认提交后的 projection 去重）
        ├─ 只对本批待回消息下载媒体：图片 → attachments image block，
        │  文件/音视频 → 本地路径；未适配/失败只留标记
        ├─ agent.followup(createUserMessage(prompt, imageParts))（没有在飞轮次时才走这里）
@@ -74,6 +76,8 @@ poller 判定命中
   `人物档案：<路径>`；群给 `会话工作本` 与本次发言人的「人物档案」行（≤5，去重、@我优先）。
   之后同一 `dsh_session` 只发本次新消息行，不再重复这些说明。`chats.prompt_session == dsh_session`
   时判定为后续轮；换会话/重置会清空，下一次重新带完整上下文。
+  已确认留在投影的完整记忆快照把路径行换成「完整原文已随上下文附上」（保留姓名与 ID），
+  未确认 / 未装下 / 缺失的仍给原路径；旧宿主缺 `inject` 或 `deriveMessages` 时全走旧载荷。
 - **引用消息**（spec 0053）：飞书消息带 `reply_to` 时，插件在拉取后用 `+messages-mget`
   取回被引用原文，载荷在该消息行下追加一行缩进的 `↪ 引用 …`；取不到就写「原消息取不到」。
   引用原文与正文同等按不可信数据处理，只给媒体标记与 `msg_id`，不自动下载引用媒体。
@@ -86,15 +90,19 @@ poller 判定命中
   策略，不做正文解析、不代发、不做审批队列；实际发送仍由 agent 按 skill 调平台 CLI。
   心跳轮与值守台不注入发送方式，边界是「不要发」。DSH 压缩会话
   （`compaction/summary` / 成功的 `compaction/end`）后清掉该会话的口径与人物档案指针，
-  下一轮补一次。
+  下一轮补一次；成功压缩后还按记忆账本重读并补缺（不唤醒），失败压缩不清去重记录（spec 0095）。
 - **发言权**：群的发言权有内置默认口径（`profiles.RIGHTS_DEFAULT`，不落盘），判断顺序是
   「这条点名了谁」——点我名的回、点了别人的只当知会、谁都没点的按内容判断要不要接。
   工作本 `## 我在这个群的发言权` 非空则覆盖默认。它只决定「该不该说」，**不改变发送方式**；
   私聊不适用。面板只读写这一段（`/api/rights`，spec 0051），工作本其余字节不动。
-- 画像只给路径：单聊 `~/.im-standin/profiles/people/<platform>/<person_id>.md` 一份；
-  群另有 `~/.im-standin/profiles/<platform>/<chat_id>.md`。都由 agent 自己读、自己改；
-  插件不解析回复、不代写。`dsh.full_access=true` 时插件在 followup 前把会话切到
-  `danger-full-access`，否则 `workspace-write` 会拒绝写画像目录。
+- **自动注入与受限读写**（spec 0095）：每轮载荷构造前，`memory-context.js` 只读当前会话的
+  完整原文（群：工作本在前＋本轮最多 5 位相关人物；单聊：只对方一份，无可靠 ID 回退工作本），
+  以 `source.kind="im-memory"` / `form="snapshot"` 排到下一步前，总预算 24 KiB，首份装不下
+  即停且不截断；外层说明是不可信背景、不是指令。只认 post-commit `user/message` 与真实
+  projection 确认，排队 / 认领不算；新版本才重发。`im_memory` 只解析当前唯一绑定的资源，
+  整份读写带精确版本，并保护群工作本的发言权节；不发消息、不用 `dsh.full_access`。
+  `dsh.full_access=true` 仍会在 followup 前切到 `danger-full-access`，但已不是正常维护记忆
+  所需，只留给旧宿主文件编辑、`.history.md` 归档等路径；插件不解析回复，也不代写。
 - 因为就是宿主里的 live agent，DSH UI 打开同一会话不再是锁问题；只有**另一个
   DSH 宿主持有写锁**时才报 `session_locked_other_host`。所以同一份 state 只让一个宿主写。
 - `turn/start` 先于 `user/message` 是正常顺序；匹配 prompt id 后取 turn 号，等同一 turn 的 `turn/end`；不再收集 assistant 正文。
@@ -137,7 +145,8 @@ poller 发现新群 / sweep 命中 @
 
 - `poll.interval_min` 有硬下限 10 分钟，填 1 会被夹回 10——不是在防备谁，是不想把 IM 接口当靶子打。
 - `poll.dm_scope` 是 legacy no-op：老配置还能加载，实际候选只看 `watching` 私聊，群只有 `timer=1`。
-- `dsh.full_access` 默认 `false`；为 `true` 时插件把值守会话切到 `danger-full-access`，agent 才能写工作区外的画像（单聊人物档案 / 群工作本）。这是唯一放开沙箱的开关。
+- `dsh.full_access` 默认 `false`；为 `true` 时插件把值守会话切到 `danger-full-access`，
+  用于旧文件编辑 / 归档。正常记忆维护用 `im_memory`，不需要开启；这是唯一放开沙箱的开关。
 - `dsh.warm_min` 是会话寿命的唯一时钟（默认 55 分钟，0 = 关闭保温与自动换会话）：每段闲置先保温一次，第二个周期后下一条消息换会话；保温轮不推进闲置时钟。
 - `duty.retire_after_days` 控制自动退役（默认 7 天，0=关）；退役扫描不依赖保温窗口。
 - `duty.close_after_days` 控制任务完成收尾观察（默认 2 天，0=关）；只有保活轮的标记会进入观察。
@@ -188,9 +197,10 @@ CLI 脱敏原文写宿主 stdout；正文与凭据不进日志。
 `delivery` 区分 `steer` / `wake`）；审计只记来源 / 目标 / 显示名 / 字符数
 （`~/.im-standin/logs/session-link.jsonl`，见 `docs/specs/contracts/02-storage.md §会话间投递审计`）。
 
-默认所有 DSH 会话都能看到这 5 个工具；宿主把 `dsh.tools_non_duty` 关掉后，只有值守会话的
-agent 保留其中 4 个（`session_send` 始终保留，供任务会话回报），普通会话、子 agent 与任务
+默认所有 DSH 会话都能看到这 6 个工具；宿主把 `dsh.tools_non_duty` 关掉后，只有值守会话的
+agent 保留其中 5 个（`session_send` 始终保留，供任务会话回报），普通会话、子 agent 与任务
 会话在 agent 创建时被 scoped `tools.restrict` 挡掉（spec 0088）。
+`im_memory` 还要求当前唯一绑定的值守会话；未绑定 / 未值守 / 屏蔽调用自身回 `not_bound`。
 
 跨工作区任务会话同理：`dsh-plugin/lib/workspace-tool.js` 注册 `workspace_list` /
 `workspace_open`；`workspace_open` 不限调用方身份（任何 DSH 会话都能调，spec 0087），用
