@@ -96,7 +96,7 @@
 | error | string | 最近失败原因（`no_decision` / `invalid` / `group_too_large` / `member_unknown` …） |
 | sweep_epoch | number | 已判断游标：最后一条进入值守台判断、并已被决策消费的候选 @ 时间（epoch 秒）；0=还没消费过。只由 `duty.applyDecision()` 在决策落盘后推进，探针 / 清查 / ignore 前的路径不得写；清理记录时保留 |
 | seen_ids | array | 最近 100 个已进入判断的候选 `msg_id`；用于游标前 120 秒重叠窗去重（spec 0078）。默认 `[]`，清理记录时保留 |
-| member_count | number | 群成员数（只数人）；0=未知；清理记录时保留 |
+| member_count | number | 最近一次实时查询到的群成员数（只数人）；0=未知/查询失败；自动分诊每次判断前刷新，旧值不参与自动放行；清理记录时保留 |
 | last_hit_at | number | 最近一次「命中」的消息时间（epoch 秒）：私聊来信、个人 @、或全量模式的群消息；本人消息 / 群里的非 @ 闲聊不算。0=还没有命中。自动退役用它起算，老 state 缺省 0 |
 | close_at | number | 任务完成收尾的观察截止时刻（epoch 秒）；只有 `state=closing` 有意义，0=没有收尾 |
 

@@ -144,8 +144,10 @@ poller 发现新群 / sweep 命中 @
   事件；同一 chat 已被用户手动接管时 `finishTriage` 丢弃陈旧决策。企微 / 钉钉只在
   已值守会话里即时识别。
 - 硬门：`trial_hours=0` 拒绝 trial；`max_group_members` 超过/未知拒绝 watch/trial；
-  `all` 一律拒绝；平台判不了 @ 只能 ignore。**自动路径在起 desk turn 前就查人数**，
-  超限/未知直接 ignore，不花 token；手动入口不受自动硬门限制。
+  `all` 一律拒绝；平台判不了 @ 只能 ignore。**自动路径（含 `sweep` / `review`）每次
+  分诊前实时查人数，每个事件只取一次**；不能沿用缓存，查询失败按未知；超限/未知直接
+  `ignore/by=system`，不花 token，`review` 被忽略时一并撤掉试用监听、计时器与在飞轮。
+  手动入口仍由探针在决策前刷新一次，不因此绕过原决策门。
 
 ## 配置
 

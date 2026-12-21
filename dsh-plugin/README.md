@@ -273,7 +273,9 @@ agent 在这一轮里自己用 `lark-cli` 拉上下文、去绑定工作区核�
 写入初始 `policy.md`（缺/空才补，已有内容不覆盖）。每次判断**新建会话、无历史**，agent 只写
 `decisions/<event_id>.json`，插件校验后执行。`trial_hours=0` 默认关（严格两段式）；
 `session_max_turns` 保留为兼容键但不再生效；`max_group_members=10`（0=不限）只数人；自动路径在起分诊会话前先查人数，超过/未知
-直接 ignore，不花 token；手动可强制。判定为 watch / trial 后，首个值班会话沿用
+直接 ignore，不花 token；`sweep` / `review` 与 `added` / `mentioned` 一样每次都实时查人数，
+缓存或旧决策值不参与自动放行，查询失败写 0 并按未知忽略；试用复核被忽略时同时撤监听、
+计时器和在飞轮。手动分诊仍在探针前刷新一次，人工强制开启走原入口。判定为 watch / trial 后，首个值班会话沿用
 「加入值守时绑定工作区」的默认（`config.join_workspace` → 最近在用 → DSH 默认），
 与手动加入一致，之后轮换 / 重开沿用该绑定。
 `GET /api/duty` 看候选，`POST /api/duty/triage` 手动重判。详细契约见

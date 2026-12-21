@@ -1912,16 +1912,21 @@ export class Poller {
     return this.cfg.duty || {};
   }
 
-  async memberCountFor(chat) {
+  async memberCountFor(chat, expected = null) {
     let r;
     try {
       r = await this.im.adapter(chat.platform).chatMembers(chat.chat_id);
     } catch (e) {
       r = { ok: false, known: false, count: 0, error: String(e?.message || e) };
     }
-    chat.duty = chat.duty || {};
-    chat.duty.member_count = r.ok && r.known && Number(r.count) > 0 ? Number(r.count) : 0;
-    return chat.duty.member_count;
+    const count = r.ok && r.known && Number(r.count) > 0 ? Number(r.count) : 0;
+    const current = chat.duty || null;
+    // 查人数期间本人可能已接管：不能把旧事件的结果写进新的 duty。
+    if (expected === null || current === expected) {
+      chat.duty = chat.duty || {};
+      chat.duty.member_count = count;
+    }
+    return count;
   }
 
   /**
@@ -1929,7 +1934,8 @@ export class Poller {
    * 返回 {context,candidates,shown,backlog,scanned_until,mode,error}；
    * at-me 搜索失败抛 at_me_failed，由 startTriage 记账并重试，不能用「只看到 10 条」ignore。
    */
-  async probeForDuty(chat, { review = false, readOnly = false } = {}) {
+  async probeForDuty(chat, { review = false, readOnly = false, membersFresh = false } = {}) {
+    const dutyAtStart = chat.duty || null;
     await this.whoami(chat.platform);
     const ident = this.identity[chat.platform];
     if (!ident?.ok || !ident.self_id) throw new Error("identity_unavailable");
@@ -2010,7 +2016,7 @@ export class Poller {
       this.process(chat, context, { baseline, platform: chat.platform, advance: true });
       chat.last_sync = nowSec();
     }
-    if (!readOnly) await this.memberCountFor(chat);
+    if (!readOnly && !membersFresh) await this.memberCountFor(chat, dutyAtStart);
     if (!readOnly) this.state.save();
     return { context: contextOnly, candidates, shown, backlog, scanned_until, mode, error: "" };
   }
@@ -2059,12 +2065,14 @@ export class Poller {
     const superseded = () => chat.duty !== d || d.by === "user" || d.event_id !== eventId;
     // 决策文件和它看到的候选集必须同一快照：本轮以新扫描为准，先删同 event_id 的残留文件。
     try { fs.unlinkSync(duty.decisionPath(this.state, eventId)); } catch { /* best effort */ }
-    // 自动路径先在插件侧筛人数：超过上限、或平台根本给不出人数时，agent 只能 ignore，
-    // 没必要为一次注定 ignore 的判断起 turn 花 token。手动事件保留（用户显式要求）。
+    // 自动路径先在插件侧实时筛人数：超过上限、或平台根本给不出人数时，agent 只能 ignore，
+    // 没必要为一次注定 ignore 的判断起 turn 花 token。缓存和旧决策值都不能放行自动事件；
+    // 手动事件保留（用户显式要求），由探针刷新一次后走原决策。
     const limit = Number(this.dutyCfg().max_group_members) || 0;
-    if (!review && d.trigger !== "manual") {
-      let count = Number(chat.duty.member_count) || 0;
-      if (!count) count = await this.memberCountFor(chat);
+    const automatic = review || d.trigger !== "manual";
+    if (automatic) {
+      const count = await this.memberCountFor(chat, d);
+      if (superseded()) return { ok: false, reason: "superseded" };
       if (limit > 0 && (count === 0 || count > limit)) {
         d.state = "ignore";
         d.by = "system";
@@ -2075,6 +2083,11 @@ export class Poller {
         d.review_at = 0;
         d.error = "";
         d.attempts = 0;
+        d.close_at = 0;
+        // 试用复核超限 / 未知时可能仍在 watching：与显式 ignore 一样撤掉监听与在飞轮。
+        chat.watching = false;
+        chat.timer = -1;
+        this.turns?.cancel?.(chat.platform, chat.chat_id, "duty_ignore");
         this.state.save();
         return { ok: true, skipped: count > 0 ? "group_too_large" : "member_unknown", count };
       }
@@ -2087,7 +2100,9 @@ export class Poller {
     this.state.save();
     let probe;
     try {
-      probe = await this.probeForDuty(chat, { review, readOnly: review || d.trigger === "sweep" });
+      probe = await this.probeForDuty(chat, {
+        review, readOnly: review || d.trigger === "sweep", membersFresh: automatic,
+      });
     } catch (e) {
       const reason = String(e?.message || e).slice(0, 160);
       d.state = review ? "trial" : ((d.attempts >= 2) ? "failed" : "queued");

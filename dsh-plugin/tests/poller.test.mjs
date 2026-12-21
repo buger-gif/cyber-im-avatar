@@ -34,6 +34,8 @@ class FakeAdapter {
     this.supportsSelfMentions = true;
     this.memberCount = 8;
     this.memberKnown = true;
+    this.memberCalls = 0;
+    this.memberFail = "";
     this.fetchCalls = 0;
     this.self = { ok: true, self_id: "ou_me", name: "我", detail: "" };
     this.supportsAtMe = true;
@@ -48,6 +50,7 @@ class FakeAdapter {
   }
   async whoami() { return this.self; }
   async fetchMessages(chatId, { limit = 10 } = {}) {
+    this.fetchCalls += 1;
     this.calls.push({ chatId, limit });
     return { ok: true, messages: this.messages.slice(0, limit) };
   }
@@ -60,7 +63,11 @@ class FakeAdapter {
     this.selfMentionCalls += 1; this.selfMentionArgs = args;
     return { ok: true, items: this.selfMentions };
   }
-  async chatMembers() { return { ok: true, known: this.memberKnown, count: this.memberCount }; }
+  async chatMembers() {
+    this.memberCalls += 1;
+    if (this.memberFail) throw new Error(this.memberFail);
+    return { ok: true, known: this.memberKnown, count: this.memberCount };
+  }
   async sendText(chatId, text) {
     this.sent.push({ chatId, text });
     return this.sendOk
@@ -2109,6 +2116,132 @@ test("auto triage with unknown member count also skips the desk turn", async () 
   assert.equal(chat.duty.state, "ignore");
   assert.match(chat.duty.reason, /未知/);
   assert.equal(deskCalls, 0);
+});
+
+test("automatic sweep refreshes a cached member count instead of trusting it", async () => {
+  const { state, poller, adapter } = setup();
+  const chat = state.ensureChat("feishu", "oc_grown", { name: "长大后的群", kind: "group" });
+  chat.watching = true;
+  chat.timer = 1;
+  chat.duty = { ...chat.duty, state: "queued", trigger: "sweep", event_id: "d-grown",
+    event_at: Date.now() / 1000, attempts: 0, error: "", member_count: 8 };
+  adapter.memberCount = 14;
+  adapter.memberKnown = true;
+  let deskCalls = 0;
+  poller.turns.deskTriage = async () => { deskCalls += 1; return { ok: true }; };
+  await poller.maybeTriage();
+  assert.equal(chat.duty.state, "ignore");
+  assert.equal(chat.duty.by, "system");
+  assert.match(chat.duty.reason, /14/);
+  assert.equal(chat.duty.member_count, 14);
+  assert.equal(chat.watching, false);
+  assert.equal(chat.timer, -1);
+  assert.equal(adapter.memberCalls, 1);
+  assert.equal(adapter.fetchCalls, 0);
+  assert.equal(deskCalls, 0);
+});
+
+test("automatic triage treats a failed live member count as unknown despite the cache", async () => {
+  const { state, poller, adapter } = setup();
+  const chat = state.ensureChat("feishu", "oc_member_failed", { name: "人数查询失败群", kind: "group" });
+  chat.duty = { ...chat.duty, state: "queued", trigger: "added", event_id: "d-member-failed",
+    event_at: Date.now() / 1000, attempts: 0, error: "", member_count: 8 };
+  adapter.memberFail = "member lookup failed";
+  let deskCalls = 0;
+  poller.turns.deskTriage = async () => { deskCalls += 1; return { ok: true }; };
+  await poller.maybeTriage();
+  assert.equal(chat.duty.state, "ignore");
+  assert.match(chat.duty.reason, /未知/);
+  assert.equal(chat.duty.member_count, 0);
+  assert.equal(adapter.memberCalls, 1);
+  assert.equal(adapter.fetchCalls, 0);
+  assert.equal(deskCalls, 0);
+});
+
+test("automatic added, mentioned and review triggers each refresh members exactly once", async () => {
+  const { state, poller, adapter } = setup();
+  poller.turns.deskTriage = async () => ({ ok: true });
+  for (const trigger of ["added", "mentioned", "review"]) {
+    const chat = state.ensureChat("feishu", `oc_refresh_${trigger}`, {
+      name: "自动刷新群", kind: "group",
+    });
+    chat.watching = trigger === "review";
+    chat.timer = trigger === "review" ? 1 : -1;
+    chat.duty = { ...chat.duty, state: trigger === "review" ? "trial" : "queued",
+      trigger, event_id: `d-refresh-${trigger}`, event_at: Date.now() / 1000,
+      attempts: 0, error: "", member_count: 8,
+      review_at: trigger === "review" ? Date.now() / 1000 + 60 : 0 };
+    adapter.memberCount = 9;
+    adapter.memberKnown = true;
+    const before = adapter.memberCalls;
+    await poller.startTriage(chat, { review: trigger === "review" });
+    assert.equal(adapter.memberCalls - before, 1, trigger);
+    assert.equal(chat.duty.state, "triaging", trigger);
+    assert.equal(chat.duty.member_count, 9, trigger);
+  }
+});
+
+test("automatic review over the member cap stops the trial watching and in-flight turn", async () => {
+  for (const live of [{ count: 14, known: true }, { count: 8, known: false }]) {
+    const { state, poller, adapter } = setup();
+    const chat = state.ensureChat("feishu", "oc_review_cap", { name: "试用复核群", kind: "group" });
+    chat.watching = true;
+    chat.timer = 1;
+    chat.duty = { ...chat.duty, state: "trial", trigger: "review", event_id: "d-review-cap",
+      event_at: Date.now() / 1000, attempts: 0, error: "", member_count: 8,
+      review_at: Date.now() / 1000 + 60 };
+    adapter.memberCount = live.count;
+    adapter.memberKnown = live.known;
+    let deskCalls = 0;
+    let cancels = 0;
+    poller.turns.deskTriage = async () => { deskCalls += 1; return { ok: true }; };
+    poller.turns.cancel = () => { cancels += 1; };
+    await poller.startTriage(chat, { review: true });
+    assert.equal(chat.duty.state, "ignore");
+    assert.equal(chat.duty.by, "system");
+    assert.equal(chat.watching, false);
+    assert.equal(chat.timer, -1);
+    assert.equal(chat.duty.review_at, 0);
+    assert.equal(chat.duty.close_at, 0);
+    assert.equal(adapter.memberCalls, 1);
+    assert.equal(adapter.fetchCalls, 0);
+    assert.equal(deskCalls, 0);
+    assert.equal(cancels, 1);
+  }
+});
+
+test("manual triage still refreshes once and may proceed over the automatic cap", async () => {
+  const { state, poller, adapter } = setup();
+  const chat = state.ensureChat("feishu", "oc_manual_members", { name: "手动分诊群", kind: "group" });
+  chat.duty = { ...chat.duty, state: "queued", trigger: "manual", event_id: "d-manual-members",
+    event_at: Date.now() / 1000, attempts: 0, error: "", member_count: 8 };
+  adapter.memberCount = 14;
+  adapter.memberKnown = true;
+  let facts = null;
+  poller.turns.deskTriage = async (c, opts) => { facts = opts.facts; return { ok: true }; };
+  await poller.startTriage(chat);
+  assert.equal(adapter.memberCalls, 1);
+  assert.equal(chat.duty.member_count, 14);
+  assert.equal(facts.member_count, 14);
+  assert.equal(chat.duty.state, "triaging");
+});
+
+test("a stale member lookup does not overwrite a duty replaced while it was awaiting", async () => {
+  const { state, poller, adapter } = setup();
+  const chat = state.ensureChat("feishu", "oc_member_race", { name: "人数竞态群", kind: "group" });
+  const old = { ...chat.duty, event_id: "d-old", member_count: 8 };
+  chat.duty = old;
+  let release;
+  adapter.chatMembers = () => new Promise((resolve) => {
+    release = () => resolve({ ok: true, known: true, count: 14 });
+  });
+  const pending = poller.memberCountFor(chat, old);
+  await Promise.resolve();
+  const replacement = { ...chat.duty, event_id: "d-new", member_count: 8 };
+  chat.duty = replacement;
+  release();
+  assert.equal(await pending, 14);
+  assert.equal(replacement.member_count, 8);
 });
 
 test("fetch failure keeps last_error one line and puts the raw detail in the host log", async () => {

@@ -132,9 +132,12 @@ Markdown，都不在 `state.json` 里。**群两层，单聊一份**：
   （缺/空才补，已有内容不覆盖），agent 可自行维护。旧值守台会话留在 DSH 历史，不删。
   群会话仍在原工作区。
 - 自动开监听一律 `mention`；`duty.max_group_members`（默认 10，只数人）是硬门：超过或
-  人数未知只能 `ignore`，手动可强制。**自动路径在起值守台会话前先查人数**，超限/未知直接
-  ignore，不拉消息、不花 token。已经在值班的群后来变大不自动停。飞书看 `truncations[]`，
-  钉钉看 `counts.users` + `buckets.users.complete`，企微没有成员列表，自动只能忽略。
+  人数未知只能 `ignore`，手动入口另有强制开启路径。**每次自动分诊（`added` / `mentioned` /
+  `sweep` / `review`）在起值守台前实时查人数**，每个事件只取一次；缓存非零不跳过，
+  取不到按未知写入 0，不能沿用旧值。超限/未知直接 ignore，不拉消息、不花 token；`review`
+  被忽略时同步撤掉试用监听与计时器，手动分诊仍由探针在决策前刷新一次。已经在值班的群
+  后来变大不自动停。飞书看 `truncations[]`，钉钉看 `counts.users` +
+  `buckets.users.complete`，企微没有成员列表，自动只能忽略。
 
 ## IM 启动指令：自 @ + 关键词
 
