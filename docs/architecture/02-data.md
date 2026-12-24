@@ -109,6 +109,8 @@ Markdown，都不在 `state.json` 里。**群两层，单聊一份**：
 `blocked` 优先级最高：`candidates()` 先过滤，`pollChat()` 再兜一次，
 所以「定时 / 点开补拉 / 手动单会话」三条路都进不来。屏蔽不删消息——
 只是把该会话 `new/opened` 的待回标成 `ignored`，取消屏蔽后指针仍在。
+唯一例外是本人 @ 自己 + 启动关键词（最强操作）：跨会话自 @ 扫描不跳过 blocked 会话，
+命中先解除屏蔽再照常启动；没有跨会话搜索的企微需先取消屏蔽。
 
 插件壳支持 `feishu` / `wecom` / `dingtalk`，`config.platforms` 是启用开关（默认前两个）。
 没启用的平台不跑 `whoami`、不轮询；存量 `dingtalk` 会话保留在 state，启用后照常拉取。

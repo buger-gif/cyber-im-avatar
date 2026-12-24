@@ -1214,6 +1214,53 @@ test("the command scan discovers self-@ start commands in unwatched p2p and grou
   assert.equal(dm.command.msg_id, "s1");
 });
 
+test("a self-@ start command overrides blocked and unblocks the chat", async () => {
+  const { state, poller, turns } = setup();
+  const chat = state.ensureChat("feishu", "oc_blocked_start", { name: "客户", kind: "p2p" });
+  chat.watching = true;
+  chat.blocked = true;
+  chat.blocked_at = 123;
+  const r = await poller.startDutyFromCommand(chat, {
+    msg_id: "blocked-1", sender_id: "ou_me", sender_name: "我",
+    content: "@我 启动", ts_epoch: T0 + 1010,
+  }, { source: "poll", keyword: "启动" });
+  assert.equal(r.result, "started");
+  assert.equal(r.ok, true);
+  assert.equal(chat.blocked, false);
+  assert.equal(chat.blocked_at, 0);
+  assert.equal(chat.watching, true);
+  assert.equal(chat.command.result, "started");
+  assert.equal(turns.opens.length, 1);
+});
+
+test("the command scan finds a self-@ start in a blocked chat and unblocks it", async () => {
+  const { state, poller, adapter, turns } = setup();
+  state.data.config.platforms = ["feishu"];
+  const chat = state.ensureChat("feishu", "oc_scan_blocked", { name: "客户", kind: "p2p" });
+  chat.watching = true;
+  chat.blocked = true;
+  chat.blocked_at = 456;
+  const mention = { id: { open_id: "ou_me" } };
+  adapter.selfMentions = [{
+    msg_id: "sb1", chat_id: "oc_scan_blocked", chat_type: "p2p",
+    sender_id: "ou_me", sender_name: "我", content: "@我 启动",
+    mentions: [mention], ts_epoch: T0 + 1010,
+  }];
+
+  const ok = await poller.maybeCommandScan({ force: true });
+  assert.equal(ok, true);
+  assert.equal(chat.blocked, false);
+  assert.equal(chat.blocked_at, 0);
+  assert.equal(chat.command.result, "started");
+  assert.equal(turns.opens.length, 1);
+  assert.equal(poller.lastCommandScan.matched, 1);
+  assert.equal(poller.lastCommandScan.started, 1);
+
+  // 同一条命令再次扫到：幂等，不再开第二个会话，也不再动屏蔽状态。
+  await poller.maybeCommandScan({ force: true });
+  assert.equal(turns.opens.length, 1);
+});
+
 test("the command scan runs at most once a minute unless forced", async () => {
   const { state, poller, adapter } = setup();
   state.data.config.platforms = ["feishu"];

@@ -26,7 +26,7 @@
 | GET | `/api/search/chats` | `platform`、`q` | 按名字搜会话（找群用）；`name` 为空时表示没有可读群名，不回退 `chat_id` |
 | GET | `/api/chat/timer` | `platform`、`chat_id`、`timer` | 定时拉开关：-1 / 0 / 1；群默认 -1 |
 | POST | `/api/chat/mode` | `platform`、`chat_id`、`mode`、`name`、`kind` | 关注程度一档三态：`off` / `mention` / `all`，写 `watching` / `timer`，开启时同时写 `wake_mode`；群 `mention`=只 @ 唤醒、`all`=非 @ 也进批次；私聊 `mention`=只认 @、`all`=每条都唤醒。`off` 会取消在飞 turn，但**不改写 `wake_mode`**（下次开启沿用上次；重新加入值守也不会静默变只认 @）；`mentionable=false` 的平台私聊选 `mention` 返回 `{ok:false}`；关闭 → 开启（或开启时没有绑定会话）同样立刻起一场开场 turn，返回 `open` |
-| GET | `/api/chat/block` | `platform`、`chat_id`、`blocked` | 屏蔽 / 取消屏蔽（屏蔽即不同步） |
+| GET | `/api/chat/block` | `platform`、`chat_id`、`blocked` | 屏蔽 / 取消屏蔽（屏蔽即不同步；唯一例外是本人 @ 自己 + 启动关键词，命中会解除屏蔽并照常启动） |
 | GET | `/api/poll` | `platform`、`chat_id` | 立即拉一轮；带会话=只拉它并同步返回，不带=后台跑整轮，结果从 `/api/status` 的 `poll.last_result` 读。受 `cooldown_sec` 约束；post-turn 补拉是唯一 `force` 例外 |
 | GET | `/api/pause` | `paused` | 暂停 / 恢复定时轮询（不取消在飞 turn） |
 | GET | `/api/doctor` | — | 体检：身份、拉取通路、DSH 宿主、skill 路径、拉取节奏 |

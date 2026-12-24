@@ -5,6 +5,7 @@
 
 ## 更新时间
 
+2026-12-24 — 屏蔽后自 @ 启动值守（0103，1.5.0 未发版）：本人 @ 自己 + 启动关键词是最强操作，blocked 会话命中先解除屏蔽再照常拉起；其余三路与自动分诊仍不进，企微无跨会话搜索需先取消屏蔽；新增 2 项回归，Node 669 + Python 217 绿，真机挂账 24。
 2026-12-22 — 1.4.0 发布（0098–0102，Node 667 + Python 217 全量 gate 通过）：自动分诊四个入口每次判断前实时查群人数，失败、未知、0 或超限统一系统忽略并撤 review 监听；成功压缩后缺失快照经 pre-step 移入当次请求，待投同哈希不重复排、不额外空转。publish run 51026159696 的发布步骤已成功；首轮 npm 版本自检因传播延迟超时后重跑 attempt 2 成功，npm latest 1.4.0、tag v1.4.0、市场索引已指向；真机与请求溢出 retry 仍挂账 21。
 2026-12-21 — 开源前技能 / 载荷口径对齐（0100，1.4.0）：SKILL 顶部覆盖 `/cyber-im-avatar` 开场，受限工具列出当前 5 个（`session_send` 常驻）；参考修观察期按设置、载荷引语与内部符号 / 仓库路径 / 开发项；新增 3 项文本守卫，Node 655 + Python 217 绿，prompt 与载荷读数不变。
 2026-12-21 — 固定已有会话值守（0099，1.4.0）：值守详情可固定 / 换绑 / 解除固定到已有普通 DSH 会话（`chats[].session_pinned`，默认 false、state 版本仍 2）；固定态不保温、不因闲置 / 丢失 / 换工作区重开、不自动退役或收尾，解析缺失 / 被别的宿主锁 / 无工作区时明确失败且保留绑定与待回；新增 `POST /api/chat/session/pin`、面板入口与契约，655 + 214 绿。真机未验，见挂账 23。
@@ -60,6 +61,7 @@ npm latest 1.1.0、tag `v1.1.0`、市场索引已指向；真机项挂账。
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
+| 2026-12-24 | 屏蔽不挡自 @ 启动（0103，未发版）：扫描不再跳过 blocked，命中解除 blocked / blocked_at 后照常启动，`command.result` 不再产出 blocked；其余屏蔽三路不变；Node 669 + Python 217 绿，真机挂账 24 | `dsh-plugin/lib/poller.js`、`dsh-plugin/tests/poller.test.mjs`、`docs/specs/archive/0103-屏蔽不挡自at启动.md`、`docs/specs/contracts/{01-api,02-storage,03-config}.md`、`docs/architecture/02-data.md`、`dsh-plugin/README.md`、`README.md`、`AGENTS.md`、`CHANGELOG.md` |
 | 2026-12-21 | 开源前缺陷收尾（0101 + 0102，1.4.0）：自动分诊 `added` / `mentioned` / `sweep` / `review` 判断前实时取群人数（每事件一次），失败、未知、0 或超限统一系统 ignore，review 撤监听 / 计时器 / 在飞轮，手动入口保持；成功压缩后补排缺失快照由 `agent/pre-step` 移入当次决定（已认领后、runtime context 前），待投同哈希不重排也不算已提交，不额外空转；Node 667 + Python 217 绿，真机与请求溢出 retry 挂账 21 | `dsh-plugin/lib/{poller,turns,memory-context}.js`、`dsh-plugin/tests/{poller,turns,memory-context}.test.mjs`、`docs/specs/archive/{0101,0102}-*.md`、`docs/specs/{README,archive/README}.md`、`docs/specs/contracts/02-storage.md`、`docs/architecture/{02-data,03-runtime}.md`、`dsh-plugin/README.md`、`CHANGELOG.md`、`docs/audits/{2026-12-17-member-count-cache,2026-12-21-0095-compaction-timing}.md` |
 | 2026-12-21 | 开源前技能 / 载荷口径对齐（0100，1.4.0）：SKILL 的受限工具对齐当前 5 个并覆盖 `/cyber-im-avatar` 开场；参考修按设置的观察期与载荷引语，去内部符号 / 仓库路径 / 开发项；新增 3 项文本守卫，655 + 217 绿，prompt 不变 | `SKILL.md`、`references/{feishu,shell,speech,troubleshooting,wecom}.md`、`tests/run_tests.py`、`CHANGELOG.md`、`docs/specs/archive/0100-开源前技能对齐.md`、`docs/specs/archive/README.md` |
 | 2026-12-21 | 固定已有会话值守（0099，1.4.0）：会话详情新增固定 / 换绑 / 解除固定已有普通 DSH 会话（`session_pinned` 默认 false，state 版本仍 2）；固定态不保温、不因闲置 / 丢失重开、不退役或收尾，工作区跟随固定会话 cwd；解析缺失 / 写锁冲突 / cwd 缺失明确失败且不丢绑定与待回，固定态拒绝重开会话与不同目标工作区；新增 `POST /api/chat/session/pin`，面板入口与契约同步；655 + 214 绿，真机挂账 23 | `dsh-plugin/lib/{state,turns,poller,app}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`dsh-plugin/tests/{app,poller,state,turns}.test.mjs`、`docs/specs/archive/0099-固定已有会话值守.md`、`docs/specs/archive/README.md`、`docs/specs/contracts/{01-api,02-storage}.md`、`docs/architecture/03-runtime.md`、`dsh-plugin/README.md`、`CHANGELOG.md` |
@@ -114,6 +116,7 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 
 ## 挂账（按优先级）
 
+24. **0103 真机（中优先）**：屏蔽一个飞书会话后在会话里 @ 自己发「启动」，确认拉起值守并解除屏蔽、面板下一轮正常同步；企微屏蔽态仍须先在面板取消屏蔽。
 23. **0099 真机（中优先）**：在真实 DSH 桌面端复制侧栏里一个普通会话的 `session-…`，在会话
     详情点「固定已有会话」粘贴固定；给这通值守发一条私聊，确认回复落在该已有 DSH 会话、
     没有新建会话，面板显示「已固定」且工作区置灰、「重开会话」与「较长，可新建」隐藏。
@@ -171,7 +174,7 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 ## 下一步
 
 1. 等 awesome-dsh-plugin 描述更新 PR #18426 合并；评审要求改就推同一分支，不重开 PR。
-2. 验 0072 / 0073 / 0074 / 0075 / 0078 / 0081 / 0082 / 0083 / 0085 / 0086 / 0087 / 0088 / 0089 / 0090 / 0095 真机项，验完回填「挂账」。
+2. 验 0072 / 0073 / 0074 / 0075 / 0078 / 0081 / 0082 / 0083 / 0085 / 0086 / 0087 / 0088 / 0089 / 0090 / 0095 / 0103 真机项，验完回填「挂账」。
 3. 等真实客户消息 / 媒体命中；只观察，不主动给真实客户或会话外的人发消息。
 4. 用户确认后清理历史待回；钉钉补真人闭环；补 0.5.0 屏蔽 UI 端到端截图。
 5. S3 机制（本地 skill 源优先 bundled、doctor 不校验 hash）待小提交，旧 `dist/` 打包前重建。

@@ -1507,9 +1507,9 @@ export class Poller {
     this.dutyStarts.set(key, true);
     try {
       if (current.blocked) {
-        this.writeCommand(current, msg, kw, "blocked", "会话已屏蔽，不能启动值班");
-        this.state.save();
-        return { ok: false, result: "blocked", reason: current.command.reason };
+        // 本人 @ 自己 + 启动关键词是最强操作：屏蔽不挡这一条，先解除屏蔽再照常启动。
+        current.blocked = false;
+        current.blocked_at = 0;
       }
       const busy = typeof this.turns?.busy === "function"
         ? this.turns.busy(current.platform, current.chat_id)
@@ -1727,7 +1727,7 @@ export class Poller {
           const chat = this.state.ensureChat(platform, m.chat_id, {
             name: m.chat_name || "", kind,
           });
-          if (chat.blocked) continue;
+          // 屏蔽不挡本人自 @ 启动：命中后由 startDutyFromCommand 解除屏蔽并照常拉起。
           jobs.push({ chat, m });
         }
       }

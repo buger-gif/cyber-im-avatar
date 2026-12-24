@@ -29,8 +29,8 @@
 | kind | string | `p2p` / `group` |
 | target | bool | 1=服务对象（有画像文件）；加入值守即置 true |
 | watching | bool | 1=值守：新消息唤醒 agent |
-| blocked | bool | 1=屏蔽：不拉、不进收件箱、不计未读 |
-| blocked_at | number | 屏蔽时刻（epoch 秒）；取消屏蔽归 0 |
+| blocked | bool | 1=屏蔽：不拉、不进收件箱、不计未读；本人 @ 自己 + 启动关键词会解除屏蔽并照常启动（spec 0103） |
+| blocked_at | number | 屏蔽时刻（epoch 秒）；取消屏蔽或自 @ 启动解除归 0 |
 | timer | number | 定时拉：-1 明确不拉 / 0 跟随默认 / 1 强制拉；群默认 -1 |
 | wake_mode | string | 关注程度：`mention`=只有 @ 我唤醒（群默认；私聊=只认 @，其它消息记知会）/ `all`=全部消息都唤醒（群里非 @ 也进批次、只看不回；私聊默认，等于每条都唤醒）。用户的选择，不随 `watching` 清零：切「不盯」（`timer=-1`）时保留，下次开启 / 重新加入值守沿用 |
 | send_mode | string | 值班单点发送方式：`""`=还没设过，首次加入值守时固化为当时的 `config.send_mode_default`；`draft`=草稿审批 / `auto`=全自动。显式值不随全局默认变化。存量已值守会话加载时按旧全局值/默认值补齐；未值守会话留空 |
@@ -70,13 +70,14 @@
 | at | number | 处理这条启动指令的时刻（epoch 秒）；0=没触发过 |
 | keyword | string | 当时命中的关键词（最多 20 字）；空=没触发过 |
 | msg_id | string | 最近处理过的启动指令消息 ID；同 ID 幂等，不重复启动 |
-| result | string | `""` / `starting` / `started` / `already` / `blocked` / `failed`；`already`=已有值班或正在启动，没有新建第二个；`starting` 进程重启后清空以便重试 |
+| result | string | `""` / `starting` / `started` / `already` / `blocked` / `failed`；`already`=已有值班或正在启动，没有新建第二个；`starting` 进程重启后清空以便重试；`blocked` 只存在于旧数据，现在自 @ 启动会解除屏蔽不再产出 |
 | reason | string | 单行结果原因，≤160 字；不含消息正文 |
 | reply | object | 最近一次启动回执（spec 0048）：`at` / `ok` / `msg_id` / `error`；`at=0`=没发过，`ok`=最后一次是否成功，`error` 单行 ≤160 字。只在 `result=started` 时写 |
 
 老 state 缺该字段时补 `{at:0, keyword:"", msg_id:"", result:"", reason:"", reply:{at:0, ok:false, msg_id:"", error:""}}`，不升 `STATE_VERSION`。
 启动失败不回滚 `watching`；下一次新消息仍可照常唤醒。`starting` 在进程重启加载时清成空结果并清空
 `msg_id`，下一轮扫描 / 新消息可以重试。
+启动指令遇到 `blocked` 时先清 `blocked` / `blocked_at` 再照常启动；启动失败不回滚这次解除屏蔽。
 
 ## duty 对象
 
