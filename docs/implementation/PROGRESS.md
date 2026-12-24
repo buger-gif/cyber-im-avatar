@@ -5,7 +5,7 @@
 
 ## 更新时间
 
-2026-12-24 — 屏蔽后自 @ 启动值守（0103，1.5.0 未发版）：本人 @ 自己 + 启动关键词是最强操作，blocked 会话命中先解除屏蔽再照常拉起；其余三路与自动分诊仍不进，企微无跨会话搜索需先取消屏蔽；新增 2 项回归，Node 669 + Python 217 绿，真机挂账 24。
+2026-12-24 — 屏蔽后自 @ 启动值守（0103，1.5.0）：本人 @ 自己 + 启动关键词是最强操作，blocked 会话命中先解除屏蔽再照常拉起；其余三路与自动分诊仍不进，企微无跨会话搜索需先取消屏蔽；新增 2 项回归，Node 669 + Python 217 绿，真机挂账 24。
 2026-12-22 — 1.4.0 发布（0098–0102，Node 667 + Python 217 全量 gate 通过）：自动分诊四个入口每次判断前实时查群人数，失败、未知、0 或超限统一系统忽略并撤 review 监听；成功压缩后缺失快照经 pre-step 移入当次请求，待投同哈希不重复排、不额外空转。publish run 51026159696 的发布步骤已成功；首轮 npm 版本自检因传播延迟超时后重跑 attempt 2 成功，npm latest 1.4.0、tag v1.4.0、市场索引已指向；真机与请求溢出 retry 仍挂账 21。
 2026-12-21 — 开源前技能 / 载荷口径对齐（0100，1.4.0）：SKILL 顶部覆盖 `/cyber-im-avatar` 开场，受限工具列出当前 5 个（`session_send` 常驻）；参考修观察期按设置、载荷引语与内部符号 / 仓库路径 / 开发项；新增 3 项文本守卫，Node 655 + Python 217 绿，prompt 与载荷读数不变。
 2026-12-21 — 固定已有会话值守（0099，1.4.0）：值守详情可固定 / 换绑 / 解除固定到已有普通 DSH 会话（`chats[].session_pinned`，默认 false、state 版本仍 2）；固定态不保温、不因闲置 / 丢失 / 换工作区重开、不自动退役或收尾，解析缺失 / 被别的宿主锁 / 无工作区时明确失败且保留绑定与待回；新增 `POST /api/chat/session/pin`、面板入口与契约，655 + 214 绿。真机未验，见挂账 23。
@@ -61,7 +61,7 @@ npm latest 1.1.0、tag `v1.1.0`、市场索引已指向；真机项挂账。
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
-| 2026-12-24 | 屏蔽不挡自 @ 启动（0103，未发版）：扫描不再跳过 blocked，命中解除 blocked / blocked_at 后照常启动，`command.result` 不再产出 blocked；其余屏蔽三路不变；Node 669 + Python 217 绿，真机挂账 24 | `dsh-plugin/lib/poller.js`、`dsh-plugin/tests/poller.test.mjs`、`docs/specs/archive/0103-屏蔽不挡自at启动.md`、`docs/specs/contracts/{01-api,02-storage,03-config}.md`、`docs/architecture/02-data.md`、`dsh-plugin/README.md`、`README.md`、`AGENTS.md`、`CHANGELOG.md` |
+| 2026-12-24 | 屏蔽不挡自 @ 启动（0103，1.5.0）：扫描不再跳过 blocked，命中解除 blocked / blocked_at 后照常启动，`command.result` 不再产出 blocked；其余屏蔽三路不变；Node 669 + Python 217 绿，真机挂账 24 | `dsh-plugin/lib/poller.js`、`dsh-plugin/tests/poller.test.mjs`、`docs/specs/archive/0103-屏蔽不挡自at启动.md`、`docs/specs/contracts/{01-api,02-storage,03-config}.md`、`docs/architecture/02-data.md`、`dsh-plugin/README.md`、`README.md`、`AGENTS.md`、`CHANGELOG.md` |
 | 2026-12-21 | 开源前缺陷收尾（0101 + 0102，1.4.0）：自动分诊 `added` / `mentioned` / `sweep` / `review` 判断前实时取群人数（每事件一次），失败、未知、0 或超限统一系统 ignore，review 撤监听 / 计时器 / 在飞轮，手动入口保持；成功压缩后补排缺失快照由 `agent/pre-step` 移入当次决定（已认领后、runtime context 前），待投同哈希不重排也不算已提交，不额外空转；Node 667 + Python 217 绿，真机与请求溢出 retry 挂账 21 | `dsh-plugin/lib/{poller,turns,memory-context}.js`、`dsh-plugin/tests/{poller,turns,memory-context}.test.mjs`、`docs/specs/archive/{0101,0102}-*.md`、`docs/specs/{README,archive/README}.md`、`docs/specs/contracts/02-storage.md`、`docs/architecture/{02-data,03-runtime}.md`、`dsh-plugin/README.md`、`CHANGELOG.md`、`docs/audits/{2026-12-17-member-count-cache,2026-12-21-0095-compaction-timing}.md` |
 | 2026-12-21 | 开源前技能 / 载荷口径对齐（0100，1.4.0）：SKILL 的受限工具对齐当前 5 个并覆盖 `/cyber-im-avatar` 开场；参考修按设置的观察期与载荷引语，去内部符号 / 仓库路径 / 开发项；新增 3 项文本守卫，655 + 217 绿，prompt 不变 | `SKILL.md`、`references/{feishu,shell,speech,troubleshooting,wecom}.md`、`tests/run_tests.py`、`CHANGELOG.md`、`docs/specs/archive/0100-开源前技能对齐.md`、`docs/specs/archive/README.md` |
 | 2026-12-21 | 固定已有会话值守（0099，1.4.0）：会话详情新增固定 / 换绑 / 解除固定已有普通 DSH 会话（`session_pinned` 默认 false，state 版本仍 2）；固定态不保温、不因闲置 / 丢失重开、不退役或收尾，工作区跟随固定会话 cwd；解析缺失 / 写锁冲突 / cwd 缺失明确失败且不丢绑定与待回，固定态拒绝重开会话与不同目标工作区；新增 `POST /api/chat/session/pin`，面板入口与契约同步；655 + 214 绿，真机挂账 23 | `dsh-plugin/lib/{state,turns,poller,app}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`dsh-plugin/tests/{app,poller,state,turns}.test.mjs`、`docs/specs/archive/0099-固定已有会话值守.md`、`docs/specs/archive/README.md`、`docs/specs/contracts/{01-api,02-storage}.md`、`docs/architecture/03-runtime.md`、`dsh-plugin/README.md`、`CHANGELOG.md` |
@@ -96,9 +96,8 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 
 ## 当前断点
 
-- **1.4.0 已发布（2026-12-22）**：0098–0102 包含固定已有会话值守、载荷瘦身、开源前技能对齐、
-  自动分诊实时群人数与压缩后同请求补回；Node 667 + Python 217 绿；publish run 51026159696
-  重跑成功，npm latest 1.4.0、tag `v1.4.0`、市场索引指向；真机项见挂账 23。
+- **1.5.0 发布中（2026-12-24）**：0103 屏蔽后本人自 @ 启动照常拉起并解除屏蔽，其余屏蔽门不变；
+  Node 669 + Python 217 绿；tag `v1.5.0` 待推送，等 CI 发布；真机项见挂账 24。
 - **1.2.0 已发布（2026-12-15）**：`im_watch` 可用飞书 `oc_` / `ou_`、企微 / 钉钉 chat_id 或用户
   ID 直接开值守，未同步的会话不再要求先面板拉一次；`ou_` 校验成 p2p 才换 `oc_`，换不到回退
   `ou_` key；不发消息、不批量、歧义不猜的语义不变。单测 / 集成 / 隔离实测通过，CI publish
