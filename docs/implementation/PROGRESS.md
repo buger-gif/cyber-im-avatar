@@ -5,7 +5,7 @@
 
 ## 更新时间
 
-2026-12-28 — DSH 0.4 适配 / 只跟新版（0104 + 0105，未发版，目标 2.0.0）：按用户决定只支持整个 0.4.x（`>=0.4.0-rc.1 <0.5.0-0`，小版本不重发包），删 `ws.path` / `ws.status()` / `selectionFor` / 0.2 鉴权旧分支；工作区改读 0.4 默认环境主目录，图片模型优先 `agent.model.current()`；Node 664 + Python 217 全量 gate 绿，隔离 0.4.0-rc.1 宿主复验通过；桌面日常点击挂账 20。
+2026-12-28 — 2.0.0 发布（0104 + 0105）：DSH 0.4 适配并只支持整个 0.4.x（`>=0.4.0-rc.1 <0.5.0-0`，小版本不重发包），删除 `ws.path` / `ws.status()` / `selectionFor` / 0.2 鉴权旧分支；工作区改读 0.4 默认环境主目录，图片模型优先 `agent.model.current()`；Node 664 + Python 217 全量 gate 绿，隔离 0.4.0-rc.1 宿主复验通过；npm 发布结果待回填；桌面日常点击挂账 20。
 2026-12-25 — README 补值班入口总览（用户请求）：讲清自动触发（新群自动分诊）与手动触发（面板 / `im_watch` / IM 自 @ 启动 / 手动重判）的触发场景、周期、硬门与各种情况；补 `already` 不消费启动关键词的说明，加周期一览；文档预算 README 341→435、PROGRESS 190→210；`bash scripts/gate.sh --quick` 全绿。
 2026-12-24 — 屏蔽后自 @ 启动值守（0103，1.5.0）：本人 @ 自己 + 启动关键词是最强操作，blocked 会话命中先解除屏蔽再照常拉起；其余三路与自动分诊仍不进，企微无跨会话搜索需先取消屏蔽；新增 2 项回归，Node 669 + Python 217 绿；publish run 51538268394 成功，npm latest 1.5.0、tag v1.5.0、市场索引已指向；真机挂账 24。
 2026-12-22 — 1.4.0 发布（0098–0102，Node 667 + Python 217 全量 gate 通过）：自动分诊四个入口每次判断前实时查群人数，失败、未知、0 或超限统一系统忽略并撤 review 监听；成功压缩后缺失快照经 pre-step 移入当次请求，待投同哈希不重复排、不额外空转。publish run 51026159696 的发布步骤已成功；首轮 npm 版本自检因传播延迟超时后重跑 attempt 2 成功，npm latest 1.4.0、tag v1.4.0、市场索引已指向；真机与请求溢出 retry 仍挂账 21。
@@ -63,7 +63,7 @@ npm latest 1.1.0、tag `v1.1.0`、市场索引已指向；真机项挂账。
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
-| 2026-12-28 | DSH 0.4 适配 / 只跟新版（0104 + 0105，未发版，目标 2.0.0）：`engines.dsh` 收窄为 `>=0.4.0-rc.1 <0.5.0-0`（整个 0.4.x，小版本不重发包），旧 0.2 / 0.3 / 0.4.0-alpha 留在 1.5.0；删 `ws.path` / `ws.status()` / `selectionFor` / 0.2 鉴权与 `connection` 注入；工作区只读 0.4 默认环境主目录，图片模型优先 `agent.model.current()`；Node 664 + Python 217 绿、全量 gate 绿；隔离 0.4.0-rc.1 实例验证挂载、全局注入、401 / peer 200、`/api/workspaces` 与工具主目录解析通过 | `dsh-plugin/lib/{workspaces,workspace-tool,turns,panel-auth,index}.js`、`dsh-plugin/package.json`、`dsh-plugin/tests/{panel-auth,workspaces,workspace-tool,turns,manifest}.test.mjs`、`docs/specs/archive/{0104-DSH0.4适配,0105-DSH只跟新版}.md`、`AGENTS.md`、`dsh-plugin/README.md`、`docs/architecture/03-runtime.md`、`CHANGELOG.md` |
+| 2026-12-28 | DSH 0.4 适配 / 只跟新版（0104 + 0105，2.0.0 发布）：`engines.dsh` 收窄为 `>=0.4.0-rc.1 <0.5.0-0`（整个 0.4.x，小版本不重发包），旧 0.2 / 0.3 / 0.4.0-alpha 留在 1.5.0；删 `ws.path` / `ws.status()` / `selectionFor` / 0.2 鉴权与 `connection` 注入；工作区只读 0.4 默认环境主目录，图片模型优先 `agent.model.current()`；Node 664 + Python 217 绿、全量 gate 绿；隔离 0.4.0-rc.1 实例验证挂载、全局注入、401 / peer 200、`/api/workspaces` 与工具主目录解析通过 | `dsh-plugin/lib/{workspaces,workspace-tool,turns,panel-auth,index}.js`、`dsh-plugin/package.json`、`dsh-plugin/tests/{panel-auth,workspaces,workspace-tool,turns,manifest}.test.mjs`、`docs/specs/archive/{0104-DSH0.4适配,0105-DSH只跟新版}.md`、`AGENTS.md`、`dsh-plugin/README.md`、`docs/architecture/03-runtime.md`、`CHANGELOG.md` |
 | 2026-12-25 | README 补值班入口总览（用户请求）：自动触发 / 手动触发的入口、周期、硬门与各种情况；`already` 不消费启动关键词；文档预算 README 341→435、PROGRESS 190→210；`python3 scripts/verify_docs.py` 与 `bash scripts/gate.sh --quick` 全绿；未改代码、未发版 | `README.md`、`dsh-plugin/README.md`、`scripts/doc_budgets.json`、`docs/implementation/log/2026-12-25.md` |
 | 2026-12-24 | 屏蔽不挡自 @ 启动（0103，1.5.0）：扫描不再跳过 blocked，命中解除 blocked / blocked_at 后照常启动，`command.result` 不再产出 blocked；其余屏蔽三路不变；Node 669 + Python 217 绿，publish run 51538268394 成功，npm latest 1.5.0、tag v1.5.0、市场索引指向；真机挂账 24 | `dsh-plugin/lib/poller.js`、`dsh-plugin/tests/poller.test.mjs`、`docs/specs/archive/0103-屏蔽不挡自at启动.md`、`docs/specs/contracts/{01-api,02-storage,03-config}.md`、`docs/architecture/02-data.md`、`dsh-plugin/README.md`、`README.md`、`AGENTS.md`、`CHANGELOG.md` |
 | 2026-12-21 | 开源前缺陷收尾（0101 + 0102，1.4.0）：自动分诊 `added` / `mentioned` / `sweep` / `review` 判断前实时取群人数（每事件一次），失败、未知、0 或超限统一系统 ignore，review 撤监听 / 计时器 / 在飞轮，手动入口保持；成功压缩后补排缺失快照由 `agent/pre-step` 移入当次决定（已认领后、runtime context 前），待投同哈希不重排也不算已提交，不额外空转；Node 667 + Python 217 绿，真机与请求溢出 retry 挂账 21 | `dsh-plugin/lib/{poller,turns,memory-context}.js`、`dsh-plugin/tests/{poller,turns,memory-context}.test.mjs`、`docs/specs/archive/{0101,0102}-*.md`、`docs/specs/{README,archive/README}.md`、`docs/specs/contracts/02-storage.md`、`docs/architecture/{02-data,03-runtime}.md`、`dsh-plugin/README.md`、`CHANGELOG.md`、`docs/audits/{2026-12-17-member-count-cache,2026-12-21-0095-compaction-timing}.md` |
@@ -100,10 +100,10 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 
 ## 当前断点
 
-- **0104 + 0105 DSH 0.4 适配 / 只跟新版已实现未发版（目标 2.0.0）**：只支持
-  `>=0.4.0-rc.1 <0.5.0-0`（覆盖整个 0.4.x，小版本不重发包），旧 0.2 / 0.3 / 0.4.0-alpha.* 留在 1.5.0；`package.json` 版本仍为
-  `1.5.0`、`CHANGELOG.md` 记在「未发布」、`market/index.json` 待发布后更新；当前桌面 profile 是
-  `link:` 本仓库，重启桌面宿主即可加载新代码。
+- **2.0.0 已定版发布（2026-12-28）**：DSH 0.4 适配并只支持整个 0.4.x（`>=0.4.0-rc.1 <0.5.0-0`，
+  小版本不重发包），旧 0.2 / 0.3 / 0.4.0-alpha.* 留在 1.5.0；`package.json` 已升 `2.0.0`，`CHANGELOG.md`
+  为 `## 2.0.0 — 2026-12-28`，`market/index.json` 待 npm 可见后更新；当前桌面 profile 是 `link:` 本仓库，
+  重启桌面宿主即可加载新代码。
 - **1.5.0 已发布（2026-12-24）**：0103 屏蔽后本人自 @ 启动照常拉起并解除屏蔽，其余屏蔽门不变；
   Node 669 + Python 217 绿；publish run 51538268394 成功，npm latest 1.5.0、tag `v1.5.0`、市场索引指向；
   真机项见挂账 24。
