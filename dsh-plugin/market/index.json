@@ -75,13 +75,13 @@
       },
       "versions": [
         {
-          "version": "1.5.0",
-          "publishTimestamp": 1798098356,
+          "version": "2.0.0",
+          "publishTimestamp": 1798441612,
           "source": {
             "type": "npm"
           },
           "engines": {
-            "dsh": ">=0.2.2-rc.5 <0.4.0-0"
+            "dsh": ">=0.4.0-rc.1 <0.5.0-0"
           }
         }
       ]
