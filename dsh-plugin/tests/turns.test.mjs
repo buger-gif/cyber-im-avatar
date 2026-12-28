@@ -3046,3 +3046,44 @@ test("memory ledger commits only on matching post-commit events and clears only 
   assert.deepEqual(ledger.written, {});
   assert.deepEqual(ledger.people, ["ou_demo"]);
 });
+
+test("modelSupportsImages uses agent.model.current() and 0.4 fallbacks", async () => {
+  const calls = [];
+  const llm = {
+    async resolveModelInfo(provider, model) {
+      calls.push(`${provider}/${model}`);
+      return { inputModalities: ["text", "image"] };
+    },
+  };
+  const fake = {
+    llm,
+    ctx: { get: () => ({ currentSelection: () => ({ provider: "default", model: "m-default" }) }) },
+  };
+  const run = (agent) => Turns.prototype.modelSupportsImages.call(fake, agent);
+
+  assert.equal(await run({ model: { current: () => ({ provider: "p04", model: "m04" }) } }), true);
+  assert.equal(calls.at(-1), "p04/m04", "首选 agent.model.current()");
+
+  assert.equal(await run({
+    model: { current: () => { throw new Error("no recorded model"); } },
+    session: { requestHeader: () => ({ config: { provider: "hdr", model: "m-hdr" } }) },
+  }), true);
+  assert.equal(calls.at(-1), "hdr/m-hdr", "agent.model 抛错时退回 requestHeader");
+
+  assert.equal(await Turns.prototype.modelSupportsImages.call(fake, {
+    model: { current: () => undefined },
+    session: { requestHeader: () => ({ config: { provider: "hdr", model: "m-hdr" } }) },
+  }), true);
+  assert.equal(calls.at(-1), "hdr/m-hdr", "新会话无 agent.model 选择时退回 requestHeader");
+
+  assert.equal(await Turns.prototype.modelSupportsImages.call(fake, {
+    model: { current: () => undefined },
+    session: { requestHeader: () => undefined },
+  }), true);
+  assert.equal(calls.at(-1), "default/m-default", "都拿不到时退回 agentDefaultModel.currentSelection()");
+
+  const bare = { llm, ctx: { get: () => { throw new Error("none"); } } };
+  const before = calls.length;
+  assert.equal(await Turns.prototype.modelSupportsImages.call(bare, {}), false);
+  assert.equal(calls.length, before, "拿不到任何模型选择时不调 resolveModelInfo");
+});

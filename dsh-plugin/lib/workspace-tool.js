@@ -99,14 +99,17 @@ async function registryRows(app) {
   if (!registry || typeof registry.list !== "function") return null;
   const rows = [];
   for (const ws of registry.list()) {
-    let exists = true;
-    try {
-      if (typeof ws.status === "function") exists = (await ws.status()) !== "missing-dir";
-    } catch { exists = true; }
+    let dir = "";
+    if (ws?.defaultEnvironmentId && typeof registry.environments?.mainDirectory === "function") {
+      try { dir = String(registry.environments.mainDirectory(ws.defaultEnvironmentId) || ""); } catch { dir = ""; }
+    }
+    if (!dir) continue;
+    let exists = false;
+    try { exists = fs.statSync(dir).isDirectory(); } catch { exists = false; }
     rows.push({
       id: String(ws.id || ""),
       title: String(ws.title || ""),
-      path: String(ws.path || ""),
+      path: dir,
       exists,
       sessions: Array.isArray(ws.sessionIds) ? ws.sessionIds.length : 0,
     });

@@ -1312,10 +1312,11 @@ export class Turns {
   async modelSupportsImages(agent) {
     if (!this.llm?.resolveModelInfo) return false;
     let sel = null;
-    // 首选 DSH 给这个 agent 装配 prompt 时用的 exact selection；新建会话也拿得到。
+    // 首选 agent.model.current()（下一轮 step 的实际选择，新建会话也拿得到）；
+    // 再退最近请求头与进程默认模型。
     try {
-      const picked = this.sessionController?.selectionFor?.(agent)?.current;
-      if (picked?.provider && picked?.model) sel = { provider: picked.provider, model: picked.model };
+      const cur = agent?.model?.current?.();
+      if (cur?.provider && cur?.model) sel = { provider: cur.provider, model: cur.model };
     } catch { /* fall through */ }
     if (!sel) {
       try {

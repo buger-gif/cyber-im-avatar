@@ -150,7 +150,6 @@ let mediaTimer = null;
 let bootPromise = null;
 // DSH 自己的浏览器会话校验（可选）：桌面壳转发 / 同源页面都带签名 cookie，
 // 插件热重载不会让它失效。见 docs/specs/archive/0064-面板认DSH会话.md。
-let connection = null;
 let toolAccess = null;
 let toolsAvailable = false;
 // 诊断：面板第一次靠 DSH 会话（而不是 token）通过时记一行，每个宿主进程一条。
@@ -246,7 +245,7 @@ async function bootOnce() {
 /**
  * 工具注入开关（spec 0088）：dsh.tools_non_duty=false 时，非值守会话的 agent
  * 在创建时被加 scope restrict，看不到 5 个受限工具（`session_send` 始终保留）；值守会话不受影响。
- * 旧 DSH 没有 tools 服务时整个功能不装配，工具本来也不存在。
+ * 宿主没有 tools 服务时整个功能不装配，工具本来也不存在。
  */
 function installToolAccess() {
   if (!alive || !rootCtx || !toolsAvailable) return;
@@ -299,7 +298,6 @@ function shutdown() {
   attachments = null;
   llm = null;
   permissionPresets = null;
-  connection = null;
   rootCtx = null;
   setSessionLinkController(null);
 }
@@ -369,7 +367,7 @@ async function handler(req, res, peer) {
   if (!hostIsLocal(req.headers.host) || !originOk(req)) {
     return send(res, 403, { error: "cross-origin denied" });
   }
-  const auth = requestAuthorized(req, TOKEN, connection, peer);
+  const auth = requestAuthorized(req, TOKEN, peer);
   if (!auth) return send(res, 401, { error: "not authenticated; refresh the page or reopen the window" });
   if (auth === "dsh" && !authLogged) {
     authLogged = true;
@@ -430,7 +428,7 @@ function mount(ctx) {
     console.warn(LOG, "sessions unavailable:", e && e.message);
   }
 
-  // 富媒体交付：附件服务与模型信息都是可选能力；旧 DSH 没有时自动降级为文本+路径。
+  // 富媒体交付：附件服务与模型信息都是可选能力；宿主没有时自动降级为文本+路径。
   try {
     ctx.inject(["attachments"], (hostCtx) => {
       attachments = hostCtx.attachments;
@@ -449,7 +447,7 @@ function mount(ctx) {
   }
 
   // 画像由 agent 自己写；只有 dsh.full_access=true 时才需要这个服务把会话切到
-  // danger-full-access。旧 DSH 没有它也能跑，只是写画像会被沙箱拒绝。
+  // danger-full-access。没有它也能跑，只是写画像会被沙箱拒绝。
   try {
     ctx.inject(["permissionPresets"], (hostCtx) => {
       permissionPresets = hostCtx.permissionPresets;
@@ -459,17 +457,7 @@ function mount(ctx) {
     console.warn(LOG, "permissionPresets unavailable:", e && e.message);
   }
 
-  // 面板鉴权：DSH 自己的签名会话（桌面壳转发 / 浏览器同源页都带 cookie）。
-  // 插件热重载换 token 时，已打开的页面靠这条路继续用；见 spec 0064。
-  try {
-    ctx.inject(["connection"], (hostCtx) => {
-      connection = hostCtx.connection;
-    });
-  } catch (e) {
-    console.warn(LOG, "connection unavailable:", e && e.message);
-  }
-
-  // agent 工具：任意 DSH 会话里一句话开值班。旧 DSH 没有 tools 服务时静默降级，
+  // agent 工具：任意 DSH 会话里一句话开值班。没有 tools 服务时静默降级，
   // 面板开值班仍可用。
   try {
     ctx.inject(["tools"], (toolCtx) => {
@@ -499,8 +487,8 @@ function mount(ctx) {
         table.push({ kind: "global", name: "IM_STANDIN_API", value: PREFIX });
         table.push({ kind: "global", name: "IM_STANDIN_TOKEN", value: TOKEN });
       });
-      // auth 显式写死：DSH 0.3 起 WebRoute 自带鉴权策略、默认 required，不声明就靠默认值，
-      // 默认值一动插件就静默换语义。0.2 的 register() 只判重复路径，这个字段被忽略。
+      // auth 显式写死：WebRoute 自带鉴权策略、默认 required，不声明就靠默认值，
+      // 默认值一动插件就静默换语义。
       webCtx.effect(() => webCtx.webServer.register({
         kind: "prefix",
         path: PREFIX,

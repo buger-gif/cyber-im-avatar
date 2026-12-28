@@ -224,7 +224,7 @@ agent 在这一轮里自己用 `lark-cli` 拉上下文、去绑定工作区核�
 | --- | --- |
 | 会话 / agent | `ctx.sessionController.resolveAgent()` 或 `create()` |
 | 模型 / 网关 / 凭据 | DSH 自己的 profile 配置与凭据库，插件**不读、不存、不回传** |
-| 工作区 | `ctx.workspaceRegistry` + `~/.dsh/storages/workspace.json`（只读展示） |
+| 工作区 | `ctx.workspaceRegistry`（`environments.mainDirectory`）+ `~/.dsh/storages/workspace.json`（只读展示） |
 
 所以「DSH 里能正常对话」=「值守能干活」。插件没有第二份 key、没有 headless profile、
 没有起草模型设置。
@@ -519,7 +519,7 @@ agent 在这一轮里自己用 `lark-cli` 拉上下文、去绑定工作区核�
   → 最近在用 → DSH 默认）给新值班落 `chats[].workspace` 再开会话，不是一律回 DSH 默认；
   已有显式绑定的群不覆盖。页面上的选择会同步到 `config.join_workspace`，刷新后仍是同一个默认。
 
-- 下拉列表来自 DSH 自己的登记表（`~/.dsh/storages/workspace.json`），默认项标「默认」；
+- 下拉列表来自 DSH 自己的登记表（`~/.dsh/storages/workspace.json`，取 0.4 默认环境主目录），默认项标「默认」；
   「跟随 DSH 默认」表示不显式绑定。
 - 会话详情里的工作区行**常显**：还没值守也能先选，打开值守时一起生效。
 - 也能选「自定义路径…」，填绝对路径（不存在的路径会被拒，不替用户造目录）。
@@ -582,17 +582,17 @@ agent 在这一轮里自己用 `lark-cli` 拉上下文、去绑定工作区核�
 插件不存模型 key：值守会话走 DSH 自己的配置，key 在 `~/.dsh/.credentials.yaml`，
 由 DSH 解析。
 
-面板接口认两种同一性：DSH 自己的**浏览器会话**（`connection.admit` 拿到 peer 才算过；
-桌面壳转发、浏览器同源页面都会自动带凭据，插件热重载、宿主重启都不受影响），以及
-`x-im-token`（每个 DSH 进程随机生成，只注入到当前页面，重启即失效；保留给没有会话
-的旧页面与直连预览）。两者都不落盘。
+面板接口认两种同一性：DSH webServer 的 `auth: "required"` 鉴权通过后传给 handler 的
+**会话 peer**（桌面壳转发、浏览器同源页面都会自动带凭据，插件热重载、宿主重启都不受影响），
+以及 `x-im-token`（每个 DSH 进程随机生成，只注入到当前页面，重启即失效；兜底旧页面与
+直连预览）。两者都不落盘。
 
 ## 主要 API
 
 面板的所有请求都走 DSH 同源前缀 `/plugins/im-standin`（例如
 `GET /plugins/im-standin/api/status`），下表省略前缀。路由注册时显式声明 `auth: "required"`
-（DSH 0.3 起宿主会先鉴权一次，拒绝时回宿主的纯文本 401），进插件后再过回环 / `Host` /
-`Origin` 三道检查，并要求带有效的 DSH 会话或请求头带本次进程生成的 `x-im-token`。
+（宿主先鉴权一次，拒绝时回纯文本 401），进插件后再过回环 / `Host` / `Origin` 三道检查，
+并要求 webServer 传入 peer 或请求头带本次进程生成的 `x-im-token`。
 
 | 路径 | 作用 |
 | --- | --- |
@@ -626,7 +626,7 @@ agent 在这一轮里自己用 `lark-cli` 拉上下文、去绑定工作区核�
   不会误报，但可能提前收口（下一轮照常处理）。
 - 活跃会话的上下文仍随轮数增长；闲置超过第二个保温周期（默认约 110 分钟）会自动换新会话（旧会话留在侧边栏），
   活跃会话超过 50 轮时详情提示可新建。
-- DSH 仍是预览版，插件 API 可能随版本变化。`package.json` 声明 `engines.dsh: ">=0.2.2-rc.5 <0.4.0-0"`：0.2.2-rc.5 起（开发与实测过的最低版本）到 0.3.x 支持，0.4 及以后没核过；宿主版本不在区间内会在安装 / 激活时直接拒绝（`incompatible-version`），不会加载一半。1.1.0 起在 DSH 0.3.0 上实测过：`connection.admit` 与 `requestRejection` 两种入口都认，其它宿主 API 逐项核对兼容（`docs/specs/archive/0089-DSH0.3适配.md`）。
+- DSH 仍是预览版，插件 API 可能随版本变化。插件只跟实测新版、不向下兼容旧宿主（`AGENTS.md §设计铁律`）：`package.json` 声明 `engines.dsh: ">=0.4.0-rc.1 <0.5.0-0"`，覆盖 0.4.0-rc.1 起的整个 0.4.x 线（0.4.1+ 小版本无需重发插件；仅 0.4.0-rc.1 实测过）；0.2 / 0.3 / 0.4.0-alpha.* 与 0.5.0 预发布起均会被拒绝（`incompatible-version`），旧宿主停留在 1.5.0。0.4 工作区只读默认环境主目录（`defaultEnvironmentId` → `environments` 表 / `environments.mainDirectory`），不读旧的 `ws.path`；宿主接口在隔离的 0.4.0-rc.1 宿主实测通过（`docs/specs/archive/0104-DSH0.4适配.md`、`docs/specs/archive/0105-DSH只跟新版.md`）。
 
 ## 调试
 

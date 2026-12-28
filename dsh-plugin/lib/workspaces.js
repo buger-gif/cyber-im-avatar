@@ -3,6 +3,7 @@
  *
  * 工作区就是 DSH 的「打开目录」。插件只读 ~/.dsh/storages/workspace.json
  * 做展示与校验；真正把会话挂到工作区走宿主 workspaceRegistry.resolveByPath()。
+ * 只读 0.4 的 v3 存储（defaultEnvironmentId → environments 表首个目录资源）。
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -43,13 +44,25 @@ export function normalize(raw) {
   return canonical && fs.statSync(canonical).isDirectory() ? canonical : "";
 }
 
+/** 默认环境主目录：environments 表 resources 里第一个非空目录路径。 */
+export function environmentMainDir(envTable, environmentId) {
+  if (!environmentId) return "";
+  const env = envTable && envTable[environmentId];
+  const resources = Array.isArray(env?.resources) ? env.resources : [];
+  for (const r of resources) {
+    if (typeof r?.path === "string" && r.path.trim()) return r.path;
+  }
+  return "";
+}
+
 export function listWorkspaces() {
   const data = loadStorage();
   const table = data?.tables?.workspaces || {};
+  const envTable = data?.tables?.environments || {};
   const defaultId = data?.global?.defaultWorkspaceId || "";
   const out = [];
   for (const [id, ws] of Object.entries(table)) {
-    const raw = ws?.path || "";
+    const raw = environmentMainDir(envTable, ws?.defaultEnvironmentId);
     if (!raw) continue;
     const canonical = normalize(raw) || path.normalize(raw);
     let exists = false;

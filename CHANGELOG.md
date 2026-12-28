@@ -1,5 +1,25 @@
 # Changelog
 
+## 未发布
+
+### DSH 0.4 适配：只跟新版（spec 0104 + 0105，目标 2.0.0）
+
+- **只支持 DSH 0.4.x 线**：`engines.dsh` 收窄为 `>=0.4.0-rc.1 <0.5.0-0`，覆盖 0.4.0-rc.1 起的
+  整个 0.4.x（含 0.4.1+ 小版本，避免小版本升级还要重发包）；不再支持 0.2 / 0.3，也不支持
+  `0.4.0-alpha.*`，旧宿主停留在 1.5.0（`>=0.2.2-rc.5 <0.4.0-0`）。这是支持区间收窄的不兼容
+  变更，目标版本 `2.0.0`（本次不改 `package.json` 的 `version`，发版时才升）。
+- **删掉旧版兼容分支**：工作区读取只认 0.4 默认环境主目录（`defaultEnvironmentId` →
+  `environments.mainDirectory` / `workspace.json` 的 `environments` 表首个目录资源），删 `ws.path` /
+  `ws.status()`；面板鉴权只保留「插件 token → webServer 传入的 peer」，删 `connection.admit` 与
+  `requestRejection` 旧入口及 `connection` 注入；图片模型选择删 `selectionFor` 旧分支，只走
+  `agent.model.current()` → 请求头 → `agentDefaultModel.currentSelection()`。
+- **工作区工具**：`workspace_list` / `workspace_open` 一律从 `environments.mainDirectory` 取主目录并用
+  `statSync` 实查目录存在性，空路径行跳过；修复 0.4 下路径为空与 `workspace_open` 恒
+  `not_registered` 的问题。
+- **测试与验证**：旧兼容用例改写 / 删除，Node 664 全绿；在隔离 `DSH_HOME` 的 `0.4.0-rc.1` 临时 Web
+  实例复验挂载、`index.html` 两个全局注入、无 cookie 401、仅 DSH cookie `peer` 鉴权 200、工作区接口
+  与工具主目录读取通过；未发版，桌面端日常面板点击项留挂账。
+
 ## 1.5.0 — 2026-12-24
 
 ### 1.5.0：屏蔽不挡本人自 @ 启动（spec 0103）

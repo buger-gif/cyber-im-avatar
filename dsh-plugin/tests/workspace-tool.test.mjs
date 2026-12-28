@@ -26,14 +26,8 @@ function mkdir(name) {
   return fs.realpathSync(p);
 }
 
-function row(id, title, dir, exists = true) {
-  return {
-    id,
-    title,
-    path: dir,
-    sessionIds: [],
-    async status() { return exists ? "ok" : "missing-dir"; },
-  };
+function row(id, title, dir, envId = `env-${id}`) {
+  return { id, title, defaultEnvironmentId: envId, sessionIds: [], _dir: dir };
 }
 
 function fakeController() {
@@ -62,13 +56,27 @@ const DUTY = {
   dsh_session: "session-duty",
 };
 
-function setup({ rows, controller = fakeController(), chat = DUTY } = {}) {
+function setup({ rows, missingEnvs = [], controller = fakeController(), chat = DUTY } = {}) {
+  const envDirs = new Map(rows.map((w) => [w.defaultEnvironmentId, w._dir]));
+  for (const id of missingEnvs) envDirs.delete(id);
   const app = {
     state: { listChats: () => (chat ? [chat] : []) },
     turns: {
       registry: {
         list: () => rows,
-        resolveByPath: async (p) => rows.find((w) => w.path === p),
+        environments: {
+          mainDirectory(id) {
+            if (!envDirs.has(id)) throw new Error(`no environment ${id}`);
+            return envDirs.get(id);
+          },
+        },
+        resolveByPath: async (p) => {
+          const hit = rows.find((w) => {
+            if (!envDirs.has(w.defaultEnvironmentId)) return false;
+            try { return fs.realpathSync(envDirs.get(w.defaultEnvironmentId)) === fs.realpathSync(p); } catch { return false; }
+          });
+          return hit ? { ...hit, attachSession: async () => {} } : undefined;
+        },
       },
       sessionController: controller,
     },
@@ -193,10 +201,10 @@ test("workspace_open resolves by absolute path and allows any session", async ()
 test("workspace_open refuses ambiguous, unregistered, missing and oversized requests", async () => {
   const a = mkdir("dup-a");
   const b = mkdir("dup-b");
-  const gone = mkdir("gone");
+  const gone = path.join(TMP, "gone-missing");
   const controller = fakeController();
   setup({
-    rows: [row("w1", "dup", a), row("w2", "dup", b), row("w3", "gone", gone, false)],
+    rows: [row("w1", "dup", a), row("w2", "dup", b), row("w3", "gone", gone)],
     controller,
   });
 
@@ -266,4 +274,61 @@ test("resolveWorkspaceRow prefers exact id/title and never guesses", () => {
   assert.equal(resolveWorkspaceRow(rows, "").reason, "bad_request");
   // 绝对路径不退回标题子串：不存在的目录直接 not_registered，不撞到同名 Alpha。
   assert.equal(resolveWorkspaceRow(rows, "/w/Alpha").reason, "not_registered");
+});
+
+test("0.4 Workspace without path/status uses environments.mainDirectory for list and open", async () => {
+  const alpha = mkdir("v3-tool-alpha");
+  const beta = mkdir("v3-tool-beta");
+  const rows = [row("w04a", "alpha04", alpha), row("w04b", "beta04", beta)];
+  const { controller } = setup({ rows });
+
+  const listed = await WORKSPACE_LIST_TOOL.execute({}, exec("session-04-list", beta));
+  assert.equal(listed.ok, true);
+  assert.deepEqual(listed.workspaces.map((w) => w.path), [alpha, beta]);
+  assert.ok(listed.workspaces.every((w) => w.exists === true));
+  assert.equal(listed.current.registered, true);
+  assert.equal(listed.current.title, "beta04");
+  assert.equal(listed.current.id, "w04b");
+
+  resetPending();
+  const opened = await WORKSPACE_OPEN_TOOL.execute(
+    { workspace: "alpha04", task: "在 0.4 工作区里改一处文案" },
+    exec("session-04-open", beta),
+  );
+  assert.equal(opened.ok, true, JSON.stringify(opened));
+  assert.equal(opened.workspace.path, alpha);
+  assert.equal(controller.created.length, 1);
+  assert.deepEqual(controller.created[0], { workspaceId: "w04a" });
+  assert.equal(controller.agent.steered.length, 1);
+});
+
+test("0.4 Workspace mainDirectory failure or missing directory never yields empty-path create", async () => {
+  const beta = mkdir("v3-tool-beta-exists");
+  const gonePath = path.join(TMP, "v3-gone-dir");
+  const rows = [
+    row("w04gone", "gone04", gonePath),
+    row("w04broken", "broken04", "", "env-broken"),
+    row("w04ok", "ok04", beta),
+  ];
+  // env-broken 故意不在表里，触发 mainDirectory 抛错
+  const { controller } = setup({ rows, missingEnvs: ["env-broken"] });
+
+  const listed = await WORKSPACE_LIST_TOOL.execute({}, exec("session-04-gone-list", beta));
+  assert.equal(listed.ok, true);
+  assert.deepEqual(listed.workspaces.map((w) => w.id), ["w04gone", "w04ok"]);
+  const goneRow = listed.workspaces.find((w) => w.id === "w04gone");
+  assert.equal(goneRow.path, gonePath);
+  assert.equal(goneRow.exists, false);
+
+  const miss = await WORKSPACE_OPEN_TOOL.execute(
+    { workspace: "gone04", task: "t" }, exec("session-04-gone-open"),
+  );
+  assert.equal(miss.ok, false);
+  assert.equal(miss.reason, "missing");
+  const broken = await WORKSPACE_OPEN_TOOL.execute(
+    { workspace: "broken04", task: "t" }, exec("session-04-broken-open"),
+  );
+  assert.equal(broken.ok, false);
+  assert.equal(broken.reason, "not_registered");
+  assert.equal(controller.created.length, 0);
 });

@@ -34,8 +34,9 @@ poller 判定命中
        │  关注程度只在首轮 / 开场与切档后的第一轮声明）
        ├─ prepareMemoryInjection：只读完整持久原文 → agent.inject 专用快照
        │  （不唤醒；随后 followup / steer 才消费；只认提交后的 projection 去重）
-       ├─ 只对本批待回消息下载媒体：图片 → attachments image block，
-       │  文件/音视频 → 本地路径；未适配/失败只留标记
+      ├─ 只对本批待回消息下载媒体：图片先判模型图像能力（优先 agent.model.current()，
+      │  退请求头 / 默认模型），支持则转 attachments image block，
+      │  不支持或文件/音视频给本地路径；未适配/失败只留标记
        ├─ agent.followup(createUserMessage(prompt, imageParts))（没有在飞轮次时才走这里）
        ├─ 给本批 @ 消息点 Get 回执（仅飞书；失败不影响 turn；dsh.ack_reaction 可关）
        ├─ ctx.sessions.flush(agent.session)
@@ -66,6 +67,8 @@ poller 判定命中
   载荷、不改 `chats[].dsh_session`，做完由任务会话用 `session_send` 回报。任何 DSH 会话都能
   调（不要求是值守会话）；插件不记录批准状态，批准由 `SKILL.md` 与
   `references/cross-workspace.md` 约束，审计落 `logs/workspace.jsonl`。
+  工作区目录从 `workspaceRegistry.environments.mainDirectory(defaultEnvironmentId)` 解析，文件回退读
+  `workspace.json` 的 `environments` 表同口径；目录存在性一律用 `statSync` 实查。
   任务会话一轮结束仍没 `session_send` 回来时，`workspace-report.js` 订阅 `session/event`
   补一条自动提醒（spec 0085）；登记只在内存里，插件重启即丢。
 - 每段连续闲置最多一次「值守心跳」：闲置达到 `dsh.warm_min`（默认 55 分钟）时，轮询器在
