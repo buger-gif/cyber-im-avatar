@@ -62,25 +62,23 @@ listen_cli --chat-id X --until T   （阻塞轮询本地 CLI，最多到 T）
 收益：整机唯一的监听 socket 还是 DSH 那个；Cookie 天然同源，不需要为面板单独发凭据；
 没有子进程协议、没有 Python 运行时、没有 SQLite，插件崩了不会留下半死的进程。
 
-## 三层转发校验
+## 面板准入：DSH 会话为准
 
-`lib/index.js` 的 `handler()` 里，任何一条不过就直接 403/401，不进 API：
+面板路由由插件向 `webServer` 注册，显式写 `auth: "required"`（与默认值一致）。请求先过 DSH
+自己的 Host/Origin 栅栏与会话鉴权（启动 token 换签名 cookie、配对登录），拒绝时宿主直接回
+401 / 403；通过后 webServer 把裁决后的 peer 作为 handler 第三参数传入。`lib/index.js` 的
+`handler()` 见 peer 即放行——服务器 / 容器里的 DSH Web 从浏览器远程访问时，连接不在回环、
+Host 也不是 `localhost`，远程可见性只由 DSH 的 `--trusted-host` / 部署决定，插件不再按本机
+桌面时代的口径拦。
 
-| 校验 | 挡什么 |
-| --- | --- |
-| socket 地址是回环 | 外部主机直连 |
-| `Host` 是回环名（`127.0.0.1` / `localhost` / `[::1]`） | DNS rebinding（域名解析到 127.0.0.1） |
-| 有 `Origin` 时必须与 `Host` 同源 | 跨站表单 / 第三方页面 fetch |
-| webServer 的 `auth: "required"` 鉴权通过后传入 handler 的 peer，或请求头 `x-im-token` 等于本进程随机 token | 没有 DSH 会话凭据的直连请求、同机其它页面猜路径 |
+`x-im-token` 用 `randomBytes(24)` 在进程启动时生成，经 `webserver/index-inject` 注入成
+`globalThis.IM_STANDIN_TOKEN`，**不落盘、不进日志**；它只兜底旧页面与直连预览，这条路径
+没有 DSH 会话，仍要求连接回环、`Host` 回环、有 `Origin` 时同源。token 与 peer 同时存在时
+以 peer 为准（远程浏览器的正常请求就是两者都有）。桌面壳的 `dsh-app://app/` 只在宿主启动时
+取一次注入快照，所以面板不能只靠注入的 token（见 `docs/specs/archive/0064-面板认DSH会话.md`）。
 
-`WebRoute` 自带鉴权策略，插件注册时显式写 `auth: "required"`（与默认值一致），请求在进插件的
-`handler()` 之前先过宿主那道门，拒绝时回宿主的纯文本 `401`；通过后 webServer 把已裁决的 peer
-作为 handler 第三参数传入，插件只认这个 peer 或 `x-im-token`，不再自行调用 `connection.admit`。
-DSH 会话由桌面壳在转发时带上、浏览器同源页面自动带，插件热重载 / 宿主重启都不失效。
-token 用 `randomBytes(24)` 在进程启动时生成，经 `webserver/index-inject` 注入成
-`globalThis.IM_STANDIN_TOKEN`，**不落盘、不进日志**；它只兜底旧页面与直连预览。
-桌面壳的 `dsh-app://app/` 只在宿主启动时取一次注入快照，所以面板不能只靠注入的 token
-（见 `docs/specs/archive/0064-面板认DSH会话.md`）。
+面板接口路径由注入表给成相对路径 `plugins/im-standin`：DSH index 带 `<base href="./">`，
+前缀剥离代理部署时随页面一起带前缀；桌面壳 `dsh-app://app/` 根页面解析到同一路径。
 
 没有 `webServer` 能力的 profile 里，`mount()` 不挂路由，也不启动轮询。
 

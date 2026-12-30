@@ -63,3 +63,4 @@
 | 0024 | 跨工作区改代码走任务会话，批准走 IM 自 @：插件不记批准状态（spec 0083；调用方结构门由 0025 放开） | implemented |
 | 0025 | workspace_open 对所有 DSH 会话开放：去掉调用方结构门，只留目标校验 / 限流 / 审计（spec 0087；修订 0024） | implemented |
 | 0026 | 非值守会话工具开关：全局注册 + 非值守 agent 逐个 scoped `tools.restrict`，默认开；代价是子 agent 与任务会话同样受限（spec 0088） | implemented |
+| 0027 | 面板准入交给 DSH 会话：peer 放行不再要求回环，token 兜底保留本机三道校验（spec 0106） | implemented |

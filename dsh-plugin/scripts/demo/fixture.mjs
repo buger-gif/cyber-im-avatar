@@ -673,7 +673,8 @@ export const intercept = `(() => {
   const real = window.fetch.bind(window);
   window.fetch = (u, o) => {
     const url = typeof u === "string" ? u : (u && u.url) || "";
-    const PREFIX = "/plugins/im-standin";
+    // 不带开头斜杠：绝对 /plugins/... 与相对 plugins/... 都能匹配。
+    const PREFIX = "plugins/im-standin";
     const i = url.indexOf(PREFIX + "/api/");
     // 只拦值守服务的同源前缀，别碰到 DSH 自己的 /api/*
     if (i >= 0) {

@@ -144,6 +144,11 @@ dsh plugin --profile web add ~/cyber-im-avatar/dsh-plugin
 dsh web    # 侧边栏底部出现「IM 值守」
 ```
 
+服务器上跑 DSH Web 也一样：IM CLI 在服务器那边安装并登录，DSH 用 `--host` / `--trusted-host`
+对外提供 Web，浏览器经 DSH 的启动 token / 配对登录后就能用面板。面板跟随 DSH 的会话鉴权，
+不再要求本机回环，前缀剥离代理下接口也随页面路径走；细节见
+[dsh-plugin/README.md](dsh-plugin/README.md) §装。
+
 ### 面板长这样
 
 截图由仓库自带的假数据渲染（`dsh-plugin/scripts/demo/fixture.mjs`）：人物、会话、工作区均为虚构。

@@ -126,6 +126,12 @@ link 开发先跑 `npm run build:skill` 刷新 bundled 副本）。已经手装�
 它做两件事：让 DSH 进独立会话（关掉终端也不会被连带关闭），并清掉代理变量与
 `NODE_OPTIONS` 注入项。token 落到 `~/.dsh/web-token`（600）。
 
+**部署在服务器上**：在服务器装好 DSH 0.4 与插件、并在服务器上登录 IM CLI（登录态不跟随本地
+桌面）。DSH 用 `dsh --profile web --host <本机IP> --trusted-host <域名>`（或在剥离前缀的反向
+代理之后）对外提供 Web；从浏览器访问并用 DSH 的启动 token / 配对登录后，插件面板即可用。
+面板准入跟随 DSH 的会话与 Host/Origin 栅栏，不再要求本机回环；接口路径相对页面基础，前缀
+代理下也带着前缀。DSH 的对外暴露要求见其 Web 服务文档。
+
 ## 命中 → 唤醒 → 同会话续跑
 
 值守会话来了新消息（私聊消息 / 群 @我；私聊可切「只盯 @我」，见下），插件在宿主里拿**绑定的 DSH 会话**跑一轮
@@ -583,16 +589,17 @@ agent 在这一轮里自己用 `lark-cli` 拉上下文、去绑定工作区核�
 由 DSH 解析。
 
 面板接口认两种同一性：DSH webServer 的 `auth: "required"` 鉴权通过后传给 handler 的
-**会话 peer**（桌面壳转发、浏览器同源页面都会自动带凭据，插件热重载、宿主重启都不受影响），
-以及 `x-im-token`（每个 DSH 进程随机生成，只注入到当前页面，重启即失效；兜底旧页面与
-直连预览）。两者都不落盘。
+**会话 peer**（桌面壳转发、浏览器同源页面、服务器 Web 的远程访问都会自动带凭据，插件热重载、
+宿主重启都不受影响），以及 `x-im-token`（每个 DSH 进程随机生成，只注入到当前页面，重启即
+失效；兜底旧页面与直连预览）。两者都不落盘；同时存在时以 peer 为准。
 
 ## 主要 API
 
 面板的所有请求都走 DSH 同源前缀 `/plugins/im-standin`（例如
 `GET /plugins/im-standin/api/status`），下表省略前缀。路由注册时显式声明 `auth: "required"`
-（宿主先鉴权一次，拒绝时回纯文本 401），进插件后再过回环 / `Host` / `Origin` 三道检查，
-并要求 webServer 传入 peer 或请求头带本次进程生成的 `x-im-token`。
+（宿主先鉴权一次，拒绝时回纯文本 401）；插件对 webServer 传入的 peer 直接放行，只有
+`x-im-token` 兜底路径仍要求回环 / 回环 Host / 同源 Origin。页面注入的接口路径是相对值
+`plugins/im-standin`，DSH 的 `<base href="./">` 让前缀剥离代理下也能用。
 
 | 路径 | 作用 |
 | --- | --- |

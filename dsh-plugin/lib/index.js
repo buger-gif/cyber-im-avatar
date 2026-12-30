@@ -5,10 +5,9 @@
  * 路由 `/plugins/im-standin`，请求直接在宿主进程里交给 `lib/app.js`。
  * 没有 Python 子进程、没有 stdio、没有 SQLite、没有 headless。
  *
- * 三层校验（都过了才进 API）：
- *   1. 连接来自回环地址；Host 头也是回环名 —— 挡 DNS rebinding；
- *   2. 有 Origin 时必须与 Host 同源 —— 挡跨站表单/脚本；
- *   3. 请求头带本次进程随机生成的 token —— 挡同机其它页面瞎猜路径。
+ * 面板准入以 DSH 路由的 `auth: "required"` 为准：webServer 先做 Host/Origin 栅栏与
+ * 会话鉴权，把通过的 peer 交给 handler，插件认这个 peer。只有用本进程随机 token 的
+ * 旧页面 / 直连预览才走本机三道校验（回环地址、Host 回环、Origin 同源）。
  * 没有 webServer 的 profile（比如 headless）里不挂路由，也不启动轮询。
  */
 import { randomBytes } from "node:crypto";
@@ -18,7 +17,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { installReasoningGuard } from "./guard.js";
-import { requestAuthorized } from "./panel-auth.js";
+import { admitPanelRequest } from "./panel-auth.js";
 import { registerSessionLink, setSessionLinkController } from "./session-link.js";
 import { watchTaskReports } from "./workspace-report.js";
 import { createToolAccess } from "./tool-access.js";
@@ -27,6 +26,8 @@ import { registerWorkspaceTools } from "./workspace-tool.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PREFIX = "/plugins/im-standin";
+// 注入给页面的相对路径：DSH index 带 <base href="./">，前缀剥离代理下跟着页面走。
+const PAGE_API = PREFIX.slice(1);
 const TOKEN = randomBytes(24).toString("hex");
 const LOG = "[im-standin]";
 const MAX_BODY = 1 << 20; // 1 MiB：传的都是 JSON 参数
@@ -302,35 +303,6 @@ function shutdown() {
   setSessionLinkController(null);
 }
 
-// ---- 请求校验 -------------------------------------------------------------
-function isLoopbackAddr(addr) {
-  const s = String(addr || "").replace(/^::ffff:/, "");
-  return s === "::1" || s === "127.0.0.1" || s.startsWith("127.");
-}
-
-function hostName(hostHeader) {
-  const h = String(hostHeader || "").toLowerCase();
-  if (h.startsWith("[")) return h.slice(1, h.indexOf("]"));
-  return h.split(":")[0];
-}
-
-function hostIsLocal(hostHeader) {
-  const name = hostName(hostHeader);
-  return name === "localhost" || name === "::1" || /^127\./.test(name);
-}
-
-function originOk(req) {
-  const origin = req.headers.origin;
-  if (!origin) return true; // 同源导航/工具请求没有 Origin
-  try {
-    const u = new URL(origin);
-    if (!hostIsLocal(u.host)) return false;
-    return u.host.toLowerCase() === String(req.headers.host || "").toLowerCase();
-  } catch {
-    return false;
-  }
-}
-
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -361,14 +333,9 @@ function send(res, status, obj) {
 }
 
 async function handler(req, res, peer) {
-  if (!isLoopbackAddr(req.socket && req.socket.remoteAddress)) {
-    return send(res, 403, { error: "loopback only" });
-  }
-  if (!hostIsLocal(req.headers.host) || !originOk(req)) {
-    return send(res, 403, { error: "cross-origin denied" });
-  }
-  const auth = requestAuthorized(req, TOKEN, peer);
-  if (!auth) return send(res, 401, { error: "not authenticated; refresh the page or reopen the window" });
+  const admission = admitPanelRequest(req, TOKEN, peer);
+  if (!admission.ok) return send(res, admission.status, { error: admission.error });
+  const auth = admission.via;
   if (auth === "dsh" && !authLogged) {
     authLogged = true;
     bootLog(BOOT_LOG, { at: new Date().toISOString(), event: "auth-dsh", path: req.url });
@@ -484,7 +451,7 @@ function mount(ctx) {
     try {
       // 把入口和 token 交给页面：panel 用相对路径 + 这个 token 调接口。
       webCtx.on("webserver/index-inject", (table) => {
-        table.push({ kind: "global", name: "IM_STANDIN_API", value: PREFIX });
+        table.push({ kind: "global", name: "IM_STANDIN_API", value: PAGE_API });
         table.push({ kind: "global", name: "IM_STANDIN_TOKEN", value: TOKEN });
       });
       // auth 显式写死：WebRoute 自带鉴权策略、默认 required，不声明就靠默认值，

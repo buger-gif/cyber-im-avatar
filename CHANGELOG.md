@@ -1,5 +1,21 @@
 # Changelog
 
+## 未发布
+
+### 未发布：服务器 Web 部署适配（spec 0106）
+
+- **远程浏览器面板可用**：面板路由本来就注册为 DSH 的 `auth: "required"`，DSH 会先做
+  Host/Origin 栅栏与会话鉴权并把 peer 传给 handler；插件又要求连接回环、Host 必须
+  `localhost`，服务器部署后用浏览器访问时全部接口 403。现在 peer 在就放行；只有
+  `x-im-token` 兜底路径保留回环 / 回环 Host / 同源 Origin 三道本机检查，token 与 peer
+  同时存在时以 peer 为准。
+- **前缀代理可用**：页面注入的接口路径改为相对值 `plugins/im-standin`，跟随 DSH 的
+  `<base href="./">`；`/plugins/im-standin` 路由本身不变。
+- **验证**：`node --test` 新增 / 改写的 `panel-auth` 用例；隔离 0.4.0-rc.1 Web 实例中带
+  登录 cookie 以受信外部 Host 请求 `/api/status` 返回 200（改动前 403），无 cookie 仍 401、
+  未受信 Host 仍 403；绑定非回环网卡地址后用真实浏览器打开页面，侧边栏出现「IM 值守」、
+  面板正常加载、页面内接口 200。未发版。
+
 ## 2.0.0 — 2026-12-28
 
 ### 2.0.0：DSH 0.4 适配：只跟新版（spec 0104 + 0105）

@@ -1,6 +1,7 @@
 /* panel.js — IM 值守面板（原生 DOM，无构建、无外部依赖）
  *
- * 数据只走 DSH 自己的 Web 服务：同源前缀 /plugins/im-standin，由插件宿主半
+ * 数据只走 DSH 自己的 Web 服务：同源前缀 plugins/im-standin（相对页面基础，
+ * DSH index 的 <base href="./"> 让前缀剥离代理下也能用），由插件宿主半
  * 转给进程内后端。插件不在本机开端口，所以这里也没有任何 127.0.0.1:xxxx。
  *
  * 宿主会注入 window.IM_STANDIN_API / window.IM_STANDIN_TOKEN（见 lib/index.js）。
@@ -8,7 +9,7 @@
 (function () {
   "use strict";
 
-  var API = (typeof window !== "undefined" && window.IM_STANDIN_API) || "/plugins/im-standin";
+  var API = (typeof window !== "undefined" && window.IM_STANDIN_API) || "plugins/im-standin";
   var PLAT = {
     feishu: { label: "飞书", short: "飞", color: "#4176e6" },
     wecom: { label: "企业微信", short: "企", color: "#22c55e" },

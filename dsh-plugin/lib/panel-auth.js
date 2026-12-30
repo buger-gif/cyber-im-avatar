@@ -1,21 +1,60 @@
 /**
- * 面板鉴权：本进程 token 先比，webServer 已裁决的 peer 兜底。
+ * 面板请求准入：DSH Web 会话优先，本进程 token 只兜底本机旧页面 / 直连预览。
  *
- * 路由显式 `auth: "required"`：webServer 在调用 handler 前已走过会话鉴权，无 peer
- * 直接 401，handler 第三个参数就是那次裁决的 peer。页面由 index 注入本进程 token
- * 走快路；热重载换 token 后，旧页面 / 桌面壳转发靠 DSH 自己的同源会话 cookie
- * 由 peer 放行，刷新与重启都不受影响。
+ * 路由注册为 `auth: "required"`：webServer 在调用 handler 前已经过 Host/Origin 栅栏和
+ * 会话鉴权，并把裁决后的 peer 传下来。服务器部署后浏览器从远端访问，连接地址不是回环、
+ * Host 也不是 localhost；有 peer 就说明 DSH 已经放行，不能再用「本机桌面」的口径去拦。
  *
- * 边界：调用方已经过回环地址、Host 回环、Origin 同源三道检查；这里再要求 token
- * 或 peer，都没有就 401。
+ * 只有 `x-im-token` 兜底路径没经过 DSH 会话：仍要求连接回环、Host 回环、有 Origin 时同源。
+ * token 与 peer 同时在时以 peer 为准（远程浏览器的正常请求就是 cookie + 页面注入 token 都有）。
  *
  * @param {import("node:http").IncomingMessage} req
  * @param {string} token 当前进程的随机 token
  * @param {unknown} [peer] webServer 已裁决的 peer（handler 第三参数）
- * @returns {"token" | "dsh" | null} 通过时的凭据来源，未通过为 null
+ * @returns {{ ok: boolean, via?: "dsh" | "token", status?: number, error?: string }}
  */
-export function requestAuthorized(req, token, peer) {
-  if (req.headers["x-im-token"] === token) return "token";
-  if (peer !== undefined && peer !== null) return "dsh";
-  return null;
+export function admitPanelRequest(req, token, peer) {
+  if (peer !== undefined && peer !== null) return { ok: true, via: "dsh" };
+  if (!isLoopbackAddr(req.socket && req.socket.remoteAddress)) {
+    return { ok: false, status: 403, error: "loopback only" };
+  }
+  if (!hostIsLocal(req.headers.host) || !originOk(req)) {
+    return { ok: false, status: 403, error: "cross-origin denied" };
+  }
+  if (req.headers["x-im-token"] !== token) {
+    return {
+      ok: false,
+      status: 401,
+      error: "not authenticated; refresh the page or reopen the window",
+    };
+  }
+  return { ok: true, via: "token" };
+}
+
+function isLoopbackAddr(addr) {
+  const s = String(addr || "").replace(/^::ffff:/, "");
+  return s === "::1" || s === "127.0.0.1" || s.startsWith("127.");
+}
+
+function hostName(hostHeader) {
+  const h = String(hostHeader || "").toLowerCase();
+  if (h.startsWith("[")) return h.slice(1, h.indexOf("]"));
+  return h.split(":")[0];
+}
+
+function hostIsLocal(hostHeader) {
+  const name = hostName(hostHeader);
+  return name === "localhost" || name === "::1" || /^127\./.test(name);
+}
+
+function originOk(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true; // 同源导航/工具请求没有 Origin
+  try {
+    const u = new URL(origin);
+    if (!hostIsLocal(u.host)) return false;
+    return u.host.toLowerCase() === String(req.headers.host || "").toLowerCase();
+  } catch {
+    return false;
+  }
 }
