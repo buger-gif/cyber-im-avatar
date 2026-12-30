@@ -5,7 +5,7 @@
 
 ## 更新时间
 
-2026-12-30 — 服务器 Web 部署适配（0106，未发版）：面板准入改认 DSH 路由鉴权传入的 peer，不再要求连接回环 / Host 为 localhost；`x-im-token` 兜底保留本机三道校验，token 与 peer 同在时 peer 优先；页面接口注入改相对路径以适配前缀剥离代理。Node 面板鉴权 7 条绿；隔离 0.4.0-rc.1 外部 Host + DSH cookie 由 403 变 200，无 cookie 401、未受信 Host 403；绑定非回环网卡后用真实浏览器打开，侧边栏与面板正常、页面内接口 200。未发版，真实服务器复验见挂账 25。
+2026-12-30 — 2.1.0 发布（0106）：面板准入改认 DSH 路由鉴权传入的 peer，不再要求连接回环 / Host 为 localhost；`x-im-token` 兜底保留本机三道校验，token 与 peer 同在时 peer 优先；页面接口注入改相对路径以适配前缀剥离代理。Node 667 + Python 217 全量 gate 绿；隔离 0.4.0-rc.1 外部 Host + DSH cookie 由 403 变 200，无 cookie 401、未受信 Host 403；绑定非回环网卡后用真实浏览器打开，侧边栏与面板正常、页面内接口 200；npm 发布结果待回填，真实服务器复验见挂账 25。
 2026-12-28 — 2.0.0 发布（0104 + 0105）：DSH 0.4 适配并只支持整个 0.4.x（`>=0.4.0-rc.1 <0.5.0-0`，小版本不重发包），删除 `ws.path` / `ws.status()` / `selectionFor` / 0.2 鉴权旧分支；工作区改读 0.4 默认环境主目录，图片模型优先 `agent.model.current()`；Node 664 + Python 217 全量 gate 绿，隔离 0.4.0-rc.1 宿主复验通过；publish run 52244534052 成功（2m43s），npm latest 2.0.0、tag v2.0.0、市场索引指向（aa663aa）、GitHub Release v2.0.0；真机挂账 20。
 2026-12-25 — README 补值班入口总览（用户请求）：讲清自动触发（新群自动分诊）与手动触发（面板 / `im_watch` / IM 自 @ 启动 / 手动重判）的触发场景、周期、硬门与各种情况；补 `already` 不消费启动关键词的说明，加周期一览；文档预算 README 341→435、PROGRESS 190→210；`bash scripts/gate.sh --quick` 全绿。
 2026-12-24 — 屏蔽后自 @ 启动值守（0103，1.5.0）：本人 @ 自己 + 启动关键词是最强操作，blocked 会话命中先解除屏蔽再照常拉起；其余三路与自动分诊仍不进，企微无跨会话搜索需先取消屏蔽；新增 2 项回归，Node 669 + Python 217 绿；publish run 51538268394 成功，npm latest 1.5.0、tag v1.5.0、市场索引已指向；真机挂账 24。
@@ -64,7 +64,7 @@ npm latest 1.1.0、tag `v1.1.0`、市场索引已指向；真机项挂账。
 
 | 日期 | 主题 | 证据 |
 | --- | --- | --- |
-| 2026-12-30 | 服务器 Web 部署适配（0106，未发版）：`admitPanelRequest` 对 DSH 已鉴权的 peer 不再查回环 / Host，只留 `x-im-token` 兜底本机三道校验且 peer 优先；`IM_STANDIN_API` 注入改相对路径，适配前缀剥离代理；Node 面板鉴权 7 条绿；隔离 0.4.0-rc.1 外部 Host cookie 200、无 cookie 401、未受信 Host 403；非回环网卡真实浏览器面板与接口 200；真实服务器复验挂账 25 | `dsh-plugin/lib/{panel-auth,index}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`dsh-plugin/scripts/demo/fixture.mjs`、`dsh-plugin/tests/panel-auth.test.mjs`、`docs/architecture/01-shape.md`、`docs/decisions/implemented/0027-面板准入交给DSH会话.md`、`docs/specs/archive/0106-服务器Web部署适配.md`、`README.md`、`dsh-plugin/README.md`、`SECURITY.md`、`CHANGELOG.md` |
+| 2026-12-30 | 服务器 Web 部署适配（0106，2.1.0 发布）：`admitPanelRequest` 对 DSH 已鉴权的 peer 不再查回环 / Host，只留 `x-im-token` 兜底本机三道校验且 peer 优先；`IM_STANDIN_API` 注入改相对路径，适配前缀剥离代理；Node 面板鉴权 7 条绿；隔离 0.4.0-rc.1 外部 Host cookie 200、无 cookie 401、未受信 Host 403；非回环网卡真实浏览器面板与接口 200；npm 发布结果待回填；真实服务器复验挂账 25 | `dsh-plugin/lib/{panel-auth,index}.js`、`dsh-plugin/web/panel.js`、`dsh-plugin/lib/client.js`、`dsh-plugin/scripts/demo/fixture.mjs`、`dsh-plugin/tests/panel-auth.test.mjs`、`docs/architecture/01-shape.md`、`docs/decisions/implemented/0027-面板准入交给DSH会话.md`、`docs/specs/archive/0106-服务器Web部署适配.md`、`README.md`、`dsh-plugin/README.md`、`SECURITY.md`、`CHANGELOG.md` |
 | 2026-12-28 | DSH 0.4 适配 / 只跟新版（0104 + 0105，2.0.0 发布）：`engines.dsh` 收窄为 `>=0.4.0-rc.1 <0.5.0-0`（整个 0.4.x，小版本不重发包），旧 0.2 / 0.3 / 0.4.0-alpha 留在 1.5.0；删 `ws.path` / `ws.status()` / `selectionFor` / 0.2 鉴权与 `connection` 注入；工作区只读 0.4 默认环境主目录，图片模型优先 `agent.model.current()`；Node 664 + Python 217 绿、全量 gate 绿；隔离 0.4.0-rc.1 实例验证挂载、全局注入、401 / peer 200、`/api/workspaces` 与工具主目录解析通过；publish run 52244534052 成功（2m43s），npm latest 2.0.0、tag v2.0.0、市场索引已指向、GitHub Release v2.0.0；真机挂账 20 | `dsh-plugin/lib/{workspaces,workspace-tool,turns,panel-auth,index}.js`、`dsh-plugin/package.json`、`dsh-plugin/tests/{panel-auth,workspaces,workspace-tool,turns,manifest}.test.mjs`、`docs/specs/archive/{0104-DSH0.4适配,0105-DSH只跟新版}.md`、`AGENTS.md`、`dsh-plugin/README.md`、`docs/architecture/03-runtime.md`、`CHANGELOG.md` |
 | 2026-12-25 | README 补值班入口总览（用户请求）：自动触发 / 手动触发的入口、周期、硬门与各种情况；`already` 不消费启动关键词；文档预算 README 341→435、PROGRESS 190→210；`python3 scripts/verify_docs.py` 与 `bash scripts/gate.sh --quick` 全绿；未改代码、未发版 | `README.md`、`dsh-plugin/README.md`、`scripts/doc_budgets.json`、`docs/implementation/log/2026-12-25.md` |
 | 2026-12-24 | 屏蔽不挡自 @ 启动（0103，1.5.0）：扫描不再跳过 blocked，命中解除 blocked / blocked_at 后照常启动，`command.result` 不再产出 blocked；其余屏蔽三路不变；Node 669 + Python 217 绿，publish run 51538268394 成功，npm latest 1.5.0、tag v1.5.0、市场索引指向；真机挂账 24 | `dsh-plugin/lib/poller.js`、`dsh-plugin/tests/poller.test.mjs`、`docs/specs/archive/0103-屏蔽不挡自at启动.md`、`docs/specs/contracts/{01-api,02-storage,03-config}.md`、`docs/architecture/02-data.md`、`dsh-plugin/README.md`、`README.md`、`AGENTS.md`、`CHANGELOG.md` |
@@ -102,7 +102,7 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 
 ## 当前断点
 
-- **0106 已实现、未发版（2026-12-30）**：服务器 / 容器里的 DSH Web 用浏览器远程访问时，面板不再被回环地址与 localhost Host 双门拒绝；peer 优先，`x-im-token` 兜底仍只对本机；前缀剥离代理下接口路径随页面走。Node 面板鉴权 7 条绿；隔离 0.4.0-rc.1 外部 Host cookie 200、无 cookie 401、未受信 Host 403；非回环网卡真实浏览器打开面板与接口 200。待发版与用户实际服务器复验（挂账 25）。
+- **2.1.0 已定版发布（2026-12-30）**：服务器 / 容器里的 DSH Web 用浏览器远程访问时，面板不再被回环地址与 localhost Host 双门拒绝；peer 优先，`x-im-token` 兜底仍只对本机；前缀剥离代理下接口路径随页面走。Node 667 + Python 217 全量 gate 绿；隔离 0.4.0-rc.1 外部 Host cookie 200、无 cookie 401、未受信 Host 403；非回环网卡真实浏览器打开面板与接口 200。`market/index.json` 待 npm 可见后更新；真实服务器复验见挂账 25。
 - **2.0.0 已发布（2026-12-28）**：DSH 0.4 适配并只支持整个 0.4.x（`>=0.4.0-rc.1 <0.5.0-0`，
   小版本不重发包），旧 0.2 / 0.3 / 0.4.0-alpha.* 留在 1.5.0；Node 664 + Python 217 全量 gate 绿，
   publish run 52244534052 成功（2m43s），npm latest 2.0.0、tag `v2.0.0`、市场索引指向、GitHub Release
@@ -127,7 +127,7 @@ function`；改为返回文本块并补契约测试；558 + 217 绿、quick gate
 
 ## 挂账（按优先级）
 
-25. **0106 真机（中优先）**：本机非回环网卡已用真实浏览器验面板与接口 200；待用户在服务器上装含本修复的新版（服务器侧 IM CLI 需单独登录），复验远程浏览器访问、无 cookie 401、未受信 Host 403。修复尚未发版。
+25. **0106 真机（中优先）**：本机非回环网卡已用真实浏览器验面板与接口 200；待用户在服务器上装 2.1.0（服务器侧 IM CLI 需单独登录），复验远程浏览器访问、无 cookie 401、未受信 Host 403。
 24. **0103 真机（中优先）**：屏蔽一个飞书会话后在会话里 @ 自己发「启动」，确认拉起值守并解除屏蔽、面板下一轮正常同步；企微屏蔽态仍须先在面板取消屏蔽。
 23. **0099 真机（中优先）**：在真实 DSH 桌面端复制侧栏里一个普通会话的 `session-…`，在会话
     详情点「固定已有会话」粘贴固定；给这通值守发一条私聊，确认回复落在该已有 DSH 会话、
